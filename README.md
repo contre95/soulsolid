@@ -5,6 +5,7 @@
   </tr>
 </table>
 
+
 [![Join Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?logo=discord&logoColor=white)](https://discord.gg/mHRjGAjEJz)
 
 A work in progress, feature rich music organization app built for the music hoarder. Heavily under development, focused on ease of usage and start up. Feel free to check the [docs](https://soulsolid.contre.io) or [demo](https://soulsolid-demo.contre.io)
@@ -100,7 +101,7 @@ go run ./src/main.go
 ### Option 2: Using devenv (recommended)
 
 If you have [devenv](https://devenv.sh) installed, it provides every dependency
-(Go, Node.js 24, TailwindCSS, chromaprint, flac, id3v2, tree). On entering the
+(Go, Node.js 24, TailwindCSS, chromaprint, ffmpeg, flac, id3v2, tree). On entering the
 shell it runs `npm install`, builds the frontend assets, and exports
 `SOULSOLID_CONFIG_PATH=./config.yaml`:
 
