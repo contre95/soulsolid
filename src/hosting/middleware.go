@@ -10,6 +10,9 @@ import (
 )
 
 // HTMXMiddleware creates middleware for logging HTMX requests
+//
+// FIXME(richkarus): same as LogAllRequestsMiddleware: the logged status is read
+// before fiber's error handler runs, so a handler error is logged as status=200.
 func HTMXMiddleware() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		start := time.Now()
@@ -45,6 +48,11 @@ func HTMXMiddleware() fiber.Handler {
 }
 
 // LogAllRequestsMiddleware logs all requests with HTMX context
+//
+// FIXME(richkarus): the status is read right after c.Next(), before fiber's
+// error handler applies the status of a returned error (e.g. fiber.NewError(503)),
+// so a handler error is logged as status=200 at DEBUG instead of WARN/ERROR.
+// Derive the status from the returned error (*fiber.Error code, else 500).
 func LogAllRequestsMiddleware() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		start := time.Now()
