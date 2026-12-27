@@ -96,8 +96,7 @@ The [dashboard](./ui.md) and the Library show how many **artists**, **albums** a
 
 The folder buttons at the top of the Library open a **folder tree** of your library or
 downloads folder in a new tab, so you can check at a glance how files are laid out on
-disk. This needs the `tree` command
-to be installed (it is in the official container image).
+disk. Hidden files are left out, and symlinks are shown but not followed.
 
 ## Configuration
 
