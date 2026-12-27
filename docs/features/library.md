@@ -34,7 +34,7 @@ the text you typed.
 
 ### Filters
 
-Filters narrow down the track results and can be combined with each other and with a
+The **Filters** button next to the search box shows them. They narrow down the track results and can be combined with each other and with a
 text search:
 
 | Filter | What it does |

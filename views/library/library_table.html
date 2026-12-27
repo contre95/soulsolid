@@ -2,23 +2,23 @@
    <!-- Search Form -->
    <!-- hx-sync is inherited by every input/select below, so all search requests share one queue on the
         form and a new one aborts the in-flight one (a stale track search can't overwrite the album grid). -->
-   <form id="search-form" class="p-6 border-b border-gray-200/50 dark:border-gray-700/50" onsubmit="return false;"
+   <form id="search-form" class="pb-4 border-b border-gray-200 dark:border-neutral-800" onsubmit="return false;"
          hx-get="/library/search" hx-trigger="libsearch" hx-target="#search-results" hx-swap="innerHTML"
          hx-sync="this:replace">
      <!-- Library view (tracks / albums). The hidden input is sent with every search request. -->
      <input type="hidden" id="library-view" name="view" value="tracks">
 
      <!-- Text search row: search box + view toggle -->
-     <div class="flex flex-col md:flex-row md:items-end gap-3 mb-4">
-       <div class="flex-1">
-         <label for="search-query" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+     <div class="flex flex-wrap items-center gap-3 mb-4">
+       <div class="basis-full md:basis-0 grow">
+         <label for="search-query" class="sr-only text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
            <i class="fas fa-search mr-2 text-blue-500"></i>Search Library
          </label>
          <input type="text"
                 id="search-query"
                 name="query"
-                placeholder="Search artists, albums, tracks..."
-                class="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200"
+                placeholder="Search artists, albums, tracks...  (press /)"
+                class="h-10 w-full px-3 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200"
                 hx-get="/library/search"
                 hx-trigger="input changed delay:300ms"
                 hx-target="#search-results"
@@ -26,7 +26,29 @@
                 hx-include="closest form">
        </div>
 
-       <div class="inline-flex h-10 self-start md:self-auto flex-shrink-0 whitespace-nowrap rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 overflow-hidden divide-x divide-gray-300 dark:divide-gray-600"
+       <!-- Album sort (albums view only) -->
+       <div class="lib-album-filter hidden min-w-40">
+         <select id="album_sort" name="album_sort" aria-label="Sort albums by"
+                 class="h-10 w-full px-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                 hx-get="/library/search"
+                 hx-trigger="change"
+                 hx-target="#search-results"
+                 hx-swap="innerHTML"
+                 hx-include="closest form">
+           <option value="artist">Artist</option>
+           <option value="title">Title</option>
+           <option value="year">Year (newest first)</option>
+           <option value="recent">Recently added</option>
+         </select>
+       </div>
+
+       <button type="button" class="btn h-10" aria-controls="library-filters" aria-expanded="false"
+               _="on click toggle .hidden on #library-filters
+                  if #library-filters matches .hidden set @aria-expanded to 'false' else set @aria-expanded to 'true'">
+         <i class="fas fa-sliders"></i>Filters
+       </button>
+
+       <div class="inline-flex h-10 flex-shrink-0 whitespace-nowrap rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 overflow-hidden divide-x divide-gray-300 dark:divide-gray-600"
             role="group" aria-label="Library view">
          <button type="button" id="lib-view-tracks" aria-pressed="true" title="Browse tracks"
                  class="cursor-pointer inline-flex items-center h-full px-3 text-sm font-medium transition-colors text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-gray-700/50 aria-pressed:bg-blue-500/10 aria-pressed:text-blue-600 aria-pressed:dark:bg-blue-500/20 aria-pressed:dark:text-blue-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
@@ -58,7 +80,7 @@
      </div>
 
      <!-- Filter row -->
-     <div class="flex flex-wrap gap-3 items-end">
+     <div id="library-filters" class="hidden flex flex-wrap gap-3 items-end">
        <!-- Genre dropdown -->
        <div class="min-w-32">
          <label for="genre" class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Genre</label>
@@ -73,23 +95,6 @@
            {{range .Genres}}
            <option value="{{.}}">{{.}}</option>
            {{end}}
-         </select>
-       </div>
-
-       <!-- Album sort (albums view only) -->
-       <div class="lib-album-filter hidden min-w-40">
-         <label for="album_sort" class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Sort albums by</label>
-         <select id="album_sort" name="album_sort"
-                 class="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                 hx-get="/library/search"
-                 hx-trigger="change"
-                 hx-target="#search-results"
-                 hx-swap="innerHTML"
-                 hx-include="closest form">
-           <option value="artist">Artist</option>
-           <option value="title">Title</option>
-           <option value="year">Year (newest first)</option>
-           <option value="recent">Recently added</option>
          </select>
        </div>
 
@@ -172,7 +177,7 @@
    </form>
 
    <!-- Library Search Results -->
-   <div class="py-6 px-2">
+   <div class="py-4">
      <div id="search-results" hx-get="/library/search" hx-trigger="load" hx-swap="innerHTML">
        <div class="text-center py-8">
          <svg class="w-12 h-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

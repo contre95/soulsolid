@@ -29,8 +29,8 @@
 <ul class="mt-2 divide-y divide-gray-100 dark:divide-neutral-800/70">
   {{range .Results}}
   <li>
-    <div class="lib-row group flex items-center gap-3 px-2.5 py-2 transition-colors hover:bg-gray-100 dark:hover:bg-neutral-800/60 border-l-4
-                {{if eq .Type "track"}}border-[#8EC5FF] player-track-row cursor-pointer{{else if eq .Type "album"}}border-purple-500{{else}}border-orange-500{{end}}"
+    <div class="lib-row group flex items-center gap-3 px-2.5 py-2 transition-colors hover:bg-gray-100 dark:hover:bg-neutral-800/60 rounded-md
+                {{if eq .Type "track"}}player-track-row cursor-pointer{{end}}"
          {{if eq .Type "track"}}
          data-id="{{.ID}}"
          data-title="{{.PrimaryName}}"
@@ -74,7 +74,7 @@
       {{end}}
 
       <!-- Actions -->
-      <span class="flex-shrink-0 flex items-center gap-1">
+      <span class="lib-actions flex-shrink-0 flex items-center gap-1">
         {{if eq .Type "track"}}
         <button class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 w-7 h-7 flex items-center justify-center rounded-md hover:bg-gray-200/70 dark:hover:bg-neutral-700"
                 hx-get="/library/tracks/{{.ID}}/overview" hx-target="#modal-container" hx-swap="innerHTML" title="Overview">
