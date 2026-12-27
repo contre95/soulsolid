@@ -31,6 +31,8 @@ See the [deepwiki](https://deepwiki.com/contre95/soulsolid)
 - **Metadata Tagging**: Auto-tag using MusicBrainz and Discogs APIs
 - **Web UI**: Mobile-friendly interface for all operations 
 - **Job Management**: Background processing for downloads, imports, and synced lyrics and more. 
+- **MCP server**: Let AI assistants use your library with scoped API tokens ([docs](docs/features/mcp.md))
+- **Login**: Optional OpenID Connect authentication ([docs](docs/features/auth.md))
 
 Documentation: https://soulsolid.contre.io
 Demo: https://soulsolid-demo.contre.io

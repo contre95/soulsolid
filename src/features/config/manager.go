@@ -156,6 +156,9 @@ func (m *Manager) loadConfig(path string) (*Config, error) {
 	if err := validate.Struct(cfg); err != nil {
 		return nil, fmt.Errorf("config validation failed: %w", err)
 	}
+	if err := cfg.Auth.Validate(); err != nil {
+		return nil, fmt.Errorf("config validation failed: %w", err)
+	}
 
 	return &cfg, nil
 }
@@ -243,6 +246,11 @@ func (m *Manager) Update(config *Config) {
 		slog.Warn("Ignoring runtime libraryPath change; edit the config file and restart",
 			"current", oldConfig.LibraryPath, "requested", config.LibraryPath)
 		config.LibraryPath = oldConfig.LibraryPath
+	}
+	// Auth and MCP are read at startup and only changed in the config file, so
+	// settings saved at runtime must never drop or alter them.
+	if oldConfig != nil {
+		config.Auth, config.MCP = oldConfig.Auth, oldConfig.MCP
 	}
 	m.config = config
 

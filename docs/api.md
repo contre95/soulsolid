@@ -27,8 +27,9 @@ curl http://localhost:3535/jobs/<job_id>
 
 Request bodies can be sent as form fields (`-d "key=value"`) or as JSON.
 
-> Soulsolid has **no authentication**: anyone who can reach it can use the API. Don't
-> expose it to the internet without a reverse proxy that adds a login.
+> By default Soulsolid has **no authentication**: anyone who can reach it can use the API.
+> Don't expose it to the internet without [login](features/auth.md) or a reverse proxy that
+> adds one. With login on, API requests need a signed-in session.
 
 ## Responses
 
@@ -70,6 +71,10 @@ Each route below returns one of these kinds of responses:
 | GET | `/config` | The whole configuration | JSON |
 | GET | `/config?fmt=yaml` | The `config.yaml` file as text | YAML |
 | GET | `/config/database/download` | Download a backup of the library database | File |
+| GET | `/settings/tokens` | API tokens for [MCP](features/mcp.md) | Page |
+| POST | `/settings/tokens` | Create a token (`name`, `scopes`, `expires` or `never`) | Page |
+| PUT | `/settings/tokens/:id` | Change a token's scopes and expiry | Page |
+| DELETE | `/settings/tokens/:id` | Revoke a token | Page |
 
 ---
 

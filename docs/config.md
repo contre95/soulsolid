@@ -54,6 +54,16 @@ downloaders:
 server:
   show_routes: false
   port: 3535
+auth:
+  enabled: false # true requires an OpenID Connect login, see docs/features/auth.md
+  publicURLs: [] # e.g. [https://music.example.com]
+  oidc:
+    issuer: ""
+    clientID: ""
+    clientSecret: "" # or !env_var OIDC_CLIENT_SECRET
+    cimd: false
+mcp:
+  enabled: false # MCP server at /mcp, needs an API token, see docs/features/mcp.md
 database:
   path: ./library.db # Path to the SQLite Database
 import:

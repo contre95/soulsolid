@@ -31,6 +31,10 @@ func NewSqliteLibrary(path string) (*SqliteLibrary, error) {
 		return nil, err
 	}
 
+	if _, err := db.Exec(authSchema); err != nil {
+		return nil, err
+	}
+
 	return &SqliteLibrary{db: db}, nil
 }
 

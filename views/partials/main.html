@@ -28,6 +28,8 @@
                  {{template "sections/import" .}}
                  {{else if eq .Section "jobs"}}
                  {{template "sections/jobs" .}}
+                 {{else if eq .Section "tokens"}}
+                 {{template "sections/tokens" .}}
                  {{else if eq .Section "settings"}}
                  {{template "sections/settings" .}}
                   {{else if eq .Section "playlists"}}
