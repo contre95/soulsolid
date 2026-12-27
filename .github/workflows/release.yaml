@@ -103,6 +103,34 @@ jobs:
           podman tag contre95/soulsolid:$tag ghcr.io/contre95/soulsolid:$tag
           podman push ghcr.io/contre95/soulsolid:$tag
 
+      # Goes above the first `---`, which release-please ignores. The markers let
+      # a re-run replace the section instead of adding it twice.
+      - name: Add the image to the Release PR description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ fromJSON(needs.release-please.outputs.pr).number }}
+          TAG: ${{ needs.release-please.outputs.version }}-rc
+        run: |
+          cat > "$RUNNER_TEMP/rc.md" <<EOF
+          <!-- rc:start -->
+          🧪 Try this release before merging:
+
+          \`\`\`sh
+          # Docker Hub
+          podman pull docker.io/contre95/soulsolid:${TAG}
+          # GitHub Container Registry
+          podman pull ghcr.io/contre95/soulsolid:${TAG}
+          \`\`\`
+          <!-- rc:end -->
+          EOF
+          gh pr view "$NUMBER" -R "$GITHUB_REPOSITORY" --json body -q .body | tr -d '\r' \
+            | awk -v f="$RUNNER_TEMP/rc.md" '
+                $0=="<!-- rc:start -->" {skip=1}
+                !skip && !done && /^---$/ {while ((getline l < f) > 0) print l; done=1}
+                !skip {print}
+                $0=="<!-- rc:end -->" {skip=0}' \
+            | gh pr edit "$NUMBER" -R "$GITHUB_REPOSITORY" --body-file -
+
   build-and-push:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
