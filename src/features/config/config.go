@@ -1,5 +1,10 @@
 package config
 
+import (
+	"errors"
+	"slices"
+)
+
 // Config holds the application configuration.
 type Config struct {
 	LibraryPath  string      `yaml:"libraryPath" validate:"required"`
@@ -12,6 +17,8 @@ type Config struct {
 	Metadata     Metadata    `yaml:"metadata"`
 	Lyrics       Lyrics      `yaml:"lyrics"`
 	Jobs         Jobs        `yaml:"jobs"`
+	Auth         Auth        `yaml:"auth"`
+	MCP          MCP         `yaml:"mcp"`
 }
 type Jobs struct {
 	Log      bool          `yaml:"log"`
@@ -123,4 +130,50 @@ type PluginConfig struct {
 	URL    string         `yaml:"url,omitempty"`
 	Icon   string         `yaml:"icon,omitempty"`
 	Config map[string]any `yaml:"config"`
+}
+
+// Auth holds authentication settings.
+type Auth struct {
+	// Enabled requires an OpenID Connect login to use the web UI and HTTP API.
+	Enabled bool `yaml:"enabled"`
+	// PublicURLs are the base URLs Soulsolid is reached at. Requests are matched
+	// to one by Host header, falling back to the first.
+	PublicURLs []string `yaml:"publicURLs"`
+	OIDC       OIDC     `yaml:"oidc"`
+}
+
+// OIDC holds the OpenID Connect provider settings.
+type OIDC struct {
+	Issuer       string `yaml:"issuer"`
+	ClientID     string `yaml:"clientID"`
+	ClientSecret string `yaml:"clientSecret" json:"-"`
+	// CIMD identifies Soulsolid by a self-hosted Client ID Metadata Document
+	// instead of a clientID and clientSecret.
+	CIMD bool `yaml:"cimd"`
+}
+
+// Validate checks what struct tags cannot: enabled auth needs a provider, set
+// up with either a client or CIMD.
+func (a *Auth) Validate() error {
+	if !a.Enabled {
+		return nil
+	}
+	if a.OIDC.CIMD && (a.OIDC.ClientID != "" || a.OIDC.ClientSecret != "") {
+		return errors.New("auth.oidc.cimd cannot be combined with clientID or clientSecret")
+	}
+	if a.OIDC.Issuer == "" {
+		return errors.New("auth.enabled is true but auth.oidc.issuer is not set")
+	}
+	if !a.OIDC.CIMD && (a.OIDC.ClientID == "" || a.OIDC.ClientSecret == "") {
+		return errors.New("auth.enabled is true but auth.oidc.clientID and clientSecret are not set")
+	}
+	if len(a.PublicURLs) == 0 || slices.Contains(a.PublicURLs, "") {
+		return errors.New("auth.enabled is true but auth.publicURLs is empty")
+	}
+	return nil
+}
+
+// MCP holds the Model Context Protocol server settings.
+type MCP struct {
+	Enabled bool `yaml:"enabled"`
 }

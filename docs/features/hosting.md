@@ -18,9 +18,9 @@ By default Soulsolid listens on port **3535**. Open `http://<your-server>:3535` 
 browser to use it. To use a different port, set `server.port` in the config and
 restart.
 
-Soulsolid has **no built-in login**. Anyone who can reach the port can use the app,
-including deleting music. If it's reachable from outside your home network, put it
-behind a reverse proxy with authentication (or a VPN).
+By default Soulsolid has **no login**. Anyone who can reach the port can use the app,
+including deleting music. If it's reachable from outside your home network, turn on
+[OpenID Connect login](./auth.md) or put it behind a reverse proxy with authentication (or a VPN).
 
 ## Health check
 

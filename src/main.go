@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/contre95/soulsolid/src/features/auth"
 	"github.com/contre95/soulsolid/src/features/config"
 	"github.com/contre95/soulsolid/src/features/downloading"
 	"github.com/contre95/soulsolid/src/features/importing"
@@ -161,7 +162,12 @@ func main() {
 	jobService.RegisterHandler("analyze_merge", jobs.NewBaseTaskHandler(mergeTask))
 
 	streamingService := streaming.NewService(cfgManager)
-	server := hosting.NewServer(cfgManager, importingService, libraryService, playlistsService, downloadingService, jobService, tagService, lyricsService, metricsService, reorganizeService, streamingService, mergeService)
+	// With auth enabled this runs OIDC discovery, so the provider must be up.
+	authService, err := auth.NewService(context.Background(), db, cfgManager)
+	if err != nil {
+		log.Fatalf("failed to set up auth: %v", err)
+	}
+	server := hosting.NewServer(cfgManager, importingService, libraryService, playlistsService, downloadingService, jobService, tagService, lyricsService, metricsService, reorganizeService, streamingService, mergeService, authService)
 	slog.Info("Starting server", "port", cfgManager.Get().Server.Port)
 	if err := server.Start(); err != nil {
 		slog.Error("server stopped", "error", err)

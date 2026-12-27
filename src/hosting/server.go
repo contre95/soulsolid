@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/contre95/soulsolid/src/features/auth"
 	"github.com/contre95/soulsolid/src/features/config"
 	"github.com/contre95/soulsolid/src/features/downloading"
 	"github.com/contre95/soulsolid/src/features/importing"
@@ -23,6 +24,7 @@ import (
 	"github.com/contre95/soulsolid/src/features/ui"
 	"github.com/contre95/soulsolid/src/hosting/respond"
 	"github.com/contre95/soulsolid/src/music"
+	mcppresenter "github.com/contre95/soulsolid/src/presenter/mcp"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/static"
@@ -37,7 +39,7 @@ type Server struct {
 }
 
 // NewServer creates a new HTTP server.
-func NewServer(cfg *config.Manager, importingService *importing.Service, libraryService *library.Service, playlistsService *playlists.Service, downloadingService *downloading.Service, jobService *jobs.Service, tagService *metadata.Service, lyricsService *lyrics.Service, metricsService *metrics.Service, reorganizeService *reorganize.Service, streamingService *streaming.Service, mergeService *merge.Service) *Server {
+func NewServer(cfg *config.Manager, importingService *importing.Service, libraryService *library.Service, playlistsService *playlists.Service, downloadingService *downloading.Service, jobService *jobs.Service, tagService *metadata.Service, lyricsService *lyrics.Service, metricsService *metrics.Service, reorganizeService *reorganize.Service, streamingService *streaming.Service, mergeService *merge.Service, authService *auth.Service) *Server {
 	engine := html.New("./views", ".html")
 	engine.Debug(cfg.Get().Logger.Level == "debug")
 	// Add custom template functions
@@ -130,6 +132,21 @@ func NewServer(cfg *config.Manager, importingService *importing.Service, library
 		return c.SendString("OK")
 	})
 
+	// Login and MCP (which has its own token auth) go before the session
+	// middleware; every route registered after it needs a signed-in user.
+	authService.RegisterLoginRoutes(app)
+	if cfg.Get().MCP.Enabled {
+		version := os.Getenv("IMAGE_TAG")
+		if version == "" {
+			version = "dev"
+		}
+		mcppresenter.RegisterRoutes(app, version, authService,
+			libraryService, playlistsService, importingService, downloadingService, jobService,
+			tagService, lyricsService, mergeService, reorganizeService, cfg)
+		slog.Info("MCP server enabled", "path", "/mcp")
+	}
+	app.Use(authService.Middleware())
+
 	uiHandler := ui.NewHandler(cfg)
 
 	// Route registration order matters: Fiber matches routes in registration order.
@@ -153,6 +170,7 @@ func NewServer(cfg *config.Manager, importingService *importing.Service, library
 	reorganize.RegisterRoutes(app, reorganizeHandler)
 	merge.RegisterRoutes(app, mergeService)
 	streaming.RegisterRoutes(app, streamingService)
+	authService.RegisterTokenRoutes(app)
 
 	return &Server{app: app, port: cfg.Get().Server.Port, printRoutes: cfg.Get().Server.PrintRoutes}
 }

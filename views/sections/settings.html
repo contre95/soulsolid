@@ -8,5 +8,9 @@
       <a href="/config?fmt=yaml" class="text-blue-600 dark:text-blue-400 hover:underline font-medium">YAML</a>
     </p>
   </div>
+  <p class="mb-8 text-sm text-gray-600 dark:text-gray-400">
+    <a hx-get="/settings/tokens" hx-push-url="true" hx-target="#contenido" hx-swap="outerHTML" class="text-blue-600 dark:text-blue-400 hover:underline font-medium cursor-pointer">API tokens (MCP)</a>
+    {{if .UserName}} · Signed in as {{.UserName}} · <a href="/auth/logout" class="text-blue-600 dark:text-blue-400 hover:underline font-medium">Sign out</a>{{end}}
+  </p>
 <div hx-get="/config/form" hx-trigger="load"></div>
 </div>
