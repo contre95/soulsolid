@@ -120,6 +120,17 @@ Or start everything (asset build + server) in one command:
 
 ```bash
 devenv up
+```
+
+Run the unit tests:
+
+```bash
+# All tests, showing the output. --verbose prints it even when tests pass, and
+# --no-tui turns off devenv's interactive display, which would collapse it:
+devenv --verbose --no-tui test
+# One package, showing only the test output:
+devenv shell -- unit-tests ./src/hosting/
+```
 
 To activate the environment automatically when you `cd` into the project,
 install [direnv](https://direnv.net/), add `use devenv` to a `.envrc`, and run
