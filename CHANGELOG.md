@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.31.0](https://github.com/contre95/soulsolid/compare/v0.30.0...v0.31.0) (2027-01-01)
+
+
+### ✨ Features
+
+* **devenv:** add build output, test runner, and gotestsum dependency ([fe1d35e](https://github.com/contre95/soulsolid/commit/fe1d35e7f0cda5aa79d17c6a649fdd334e14a818))
+* **devenv:** add unit-tests script and skip dev process during tests ([78aa249](https://github.com/contre95/soulsolid/commit/78aa249ffa8291abcf0aae9185baf67022905421))
+* **mcp:** MCP server with scoped API tokens and OIDC login ([#222](https://github.com/contre95/soulsolid/issues/222)) ([f81b810](https://github.com/contre95/soulsolid/commit/f81b8102457bd304a52f474da8975ef91087378e))
+
+
+### 🐛 Bug Fixes
+
+* **library:** build the folder tree without the tree command ([#227](https://github.com/contre95/soulsolid/issues/227)) ([a18d9db](https://github.com/contre95/soulsolid/commit/a18d9db3c0e92eaa57e5711f64048a072724ba51)), closes [#113](https://github.com/contre95/soulsolid/issues/113)
+
 ## [0.30.0](https://github.com/contre95/soulsolid/compare/v0.29.0...v0.30.0) (2026-11-28)
 
 
