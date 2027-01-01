@@ -75,6 +75,18 @@
          <i class="fas fa-compact-disc mr-1"></i>
          By Album
        </button>
+       <button
+         id="view-duplicates"
+         hx-get="/import/queue/items?type=duplicate"
+         hx-target="#queue-content"
+         hx-swap="innerHTML"
+         hx-trigger="click, queueUpdated[this.classList.contains('active')] from:body"
+         hx-on:click="activateGroupingButton('duplicates');"
+         class="view-toggle-btn inline-flex mx-1 items-center px-2 py-1 rounded-md text-xs font-medium transition-all duration-200 ease-out-expo text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200"
+         title="Only tracks already in the library">
+         <i class="fas fa-clone mr-1"></i>
+         Duplicates
+       </button>
     </div>
   </div>
 </div>
