@@ -31,6 +31,8 @@ See the [deepwiki](https://deepwiki.com/contre95/soulsolid)
 - **Metadata Tagging**: Auto-tag using MusicBrainz and Discogs APIs
 - **Web UI**: Mobile-friendly interface for all operations 
 - **Job Management**: Background processing for downloads, imports, and synced lyrics and more. 
+- **MCP server**: Let AI assistants use your library with scoped API tokens ([docs](docs/features/mcp.md))
+- **Login**: Optional OpenID Connect authentication ([docs](docs/features/auth.md))
 
 Documentation: https://soulsolid.contre.io
 Demo: https://soulsolid-demo.contre.io
@@ -101,7 +103,7 @@ go run ./src/main.go
 ### Option 2: Using devenv (recommended)
 
 If you have [devenv](https://devenv.sh) installed, it provides every dependency
-(Go, Node.js 24, TailwindCSS, chromaprint, ffmpeg, flac, id3v2, tree). On entering the
+(Go, Node.js 24, TailwindCSS, chromaprint, ffmpeg, flac, id3v2). On entering the
 shell it runs `npm install`, builds the frontend assets, and exports
 `SOULSOLID_CONFIG_PATH=./config.yaml`:
 

@@ -18,6 +18,8 @@ jobs:
     outputs:
       release_created: ${{ steps.rp.outputs.release_created }}
       tag_name: ${{ steps.rp.outputs.tag_name }}
+      pr: ${{ steps.rp.outputs.pr }}
+      version: ${{ steps.header.outputs.version }}
     steps:
       - name: Run release-please
         id: rp
@@ -30,12 +32,14 @@ jobs:
       # not from the PR description, so the header is added to both: the release
       # PR (above the first `---`, which release-please ignores) and the release.
       - name: Build release header
+        id: header
         if: steps.rp.outputs.pr || steps.rp.outputs.release_created
         env:
           PR: ${{ steps.rp.outputs.pr }}
           TAG: ${{ steps.rp.outputs.tag_name }}
         run: |
           version=${TAG:-v$(jq -r .title <<<"$PR" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[^ ]*$')}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           cat > "$RUNNER_TEMP/header.md" <<EOF
           # <img src="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/public/img/galaxy.png" width="48" alt="soulsolid"> Soulsolid
 
@@ -68,6 +72,64 @@ jobs:
         run: |
           { cat "$RUNNER_TEMP/header.md"; echo; gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body -q .body; } \
             | gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file -
+
+  # Runs whenever release-please opens or updates the Release PR, so the next
+  # version can be tried before merging. Lives here because PRs opened with
+  # GITHUB_TOKEN don't trigger `pull_request` workflows.
+  build-release-candidate:
+    needs: release-please
+    if: needs.release-please.outputs.pr
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Release PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+      - name: Set up Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+      - name: Login to DockerHub
+        run: |
+          podman login -u ${{ secrets.DOCKER_USERNAME }} -p ${{ secrets.DOCKER_PASSWORD }} docker.io
+      - name: Login to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login -u ${{ github.actor }} --password-stdin ghcr.io
+      - name: Build and push release candidate image
+        run: |
+          tag=${{ needs.release-please.outputs.version }}-rc
+          podman image build --build-arg IMAGE_TAG=$tag -t contre95/soulsolid:$tag .
+          podman push contre95/soulsolid:$tag
+          podman tag contre95/soulsolid:$tag ghcr.io/contre95/soulsolid:$tag
+          podman push ghcr.io/contre95/soulsolid:$tag
+
+      # Goes above the first `---`, which release-please ignores. The markers let
+      # a re-run replace the section instead of adding it twice.
+      - name: Add the image to the Release PR description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ fromJSON(needs.release-please.outputs.pr).number }}
+          TAG: ${{ needs.release-please.outputs.version }}-rc
+        run: |
+          cat > "$RUNNER_TEMP/rc.md" <<EOF
+          <!-- rc:start -->
+          🧪 Try this release before merging:
+
+          \`\`\`sh
+          # Docker Hub
+          podman pull docker.io/contre95/soulsolid:${TAG}
+          # GitHub Container Registry
+          podman pull ghcr.io/contre95/soulsolid:${TAG}
+          \`\`\`
+          <!-- rc:end -->
+          EOF
+          gh pr view "$NUMBER" -R "$GITHUB_REPOSITORY" --json body -q .body | tr -d '\r' \
+            | awk -v f="$RUNNER_TEMP/rc.md" '
+                $0=="<!-- rc:start -->" {skip=1}
+                !skip && !done && /^---$/ {while ((getline l < f) > 0) print l; done=1}
+                !skip {print}
+                $0=="<!-- rc:end -->" {skip=0}' \
+            | gh pr edit "$NUMBER" -R "$GITHUB_REPOSITORY" --body-file -
 
   build-and-push:
     needs: release-please

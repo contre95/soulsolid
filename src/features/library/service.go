@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/contre95/soulsolid/src/features/config"
@@ -29,18 +28,14 @@ func NewService(lib library.Library, cfgManager *config.Manager, fileManager lib
 	}
 }
 
-// GetDownloadsFileTree returns a tree structure of the library path.
+// getFileTree returns a tree structure of the given path.
 func (s *Service) getFileTree(path string) (string, error) {
-	cmd := exec.Command("tree", path)
-	output, err := cmd.Output()
+	tree, err := renderTree(path)
 	if err != nil {
-		slog.Error("Failed to execute tree command", "error", err)
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return "", fmt.Errorf("failed to run tree command: %s. Is 'tree' installed on your system?", exitErr.Stderr)
-		}
-		return "", err
+		slog.Error("Failed to build file tree", "path", path, "error", err)
+		return "", fmt.Errorf("failed to build file tree: %w", err)
 	}
-	return string(output), nil
+	return tree, nil
 }
 
 // GetDownloadsFileTree returns a tree structure of the downloads path.

@@ -36,6 +36,7 @@ Tests are sparse, so new ones are welcome.
 |---|---|
 | `contre95/soulsolid:feat-<branch>` | Run the **Feature Build** workflow manually on your branch |
 | `contre95/soulsolid:dev` | Merging a PR into `dev` |
+| `contre95/soulsolid:vX.Y.Z-rc` | Automatically, each time release-please opens or updates the Release PR |
 | `contre95/soulsolid:nightly` | Every day at 02:00 UTC from `main` |
 
 ## Commit messages and releases
