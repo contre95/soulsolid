@@ -1,21 +1,3 @@
-@tailwind base;
-@tailwind components;
-
-@tailwind utilities;
-
-@layer base {
-  button {
-    cursor: pointer;
-  }
-
-  a:link, a:visited {
-    color: #93c5fd !important;
-  }
-
-  a:hover, a:active {
-    color: #60a5fa !important;
-  }
-}
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -24,24 +6,73 @@
   --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
-body, aside, #navbar-menu {
-  background-image: 
-    linear-gradient(135deg, rgba(57, 124, 175, 0.03) 0%, transparent 50%),
-    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M9 0h2v20H9V0zm25.134.84l1.732 1-10 17.32-1.732-1 10-17.32zm-20 20l1.732 1-10 17.32-1.732-1 10-17.32zM58.16 4.134l1 1.732-17.32 10-1-1.732 17.32-10zm-40 40l1 1.732-17.32 10-1-1.732 17.32-10zM80 9v2H60V9h20zM20 69v2H0v-2h20zm79.32-55l-1 1.732-17.32-10L82 4l17.32 10zm-80 80l-1 1.732-17.32-10L2 84l17.32 10zm96.546-75.84l-1.732 1-10-17.32 1.732-1 10 17.32zm-100 100l-1.732 1-10-17.32 1.732-1 10 17.32zM38.16 24.134l1 1.732-17.32 10-1-1.732 17.32-10zM60 29v2H40v-2h20zm19.32 5l-1 1.732-17.32-10L62 24l17.32 10zm16.546 4.16l-1.732 1-10-17.32 1.732-1 10 17.32zM111 40h-2V20h2v20zm3.134.84l1.732 1-10 17.32-1.732-1 10-17.32zM40 49v2H20v-2h20zm19.32 5l-1 1.732-17.32-10L42 44l17.32 10zm16.546 4.16l-1.732 1-10-17.32 1.732-1 10 17.32zM91 60h-2V40h2v20zm3.134.84l1.732 1-10 17.32-1.732-1 10-17.32zm24.026 3.294l1 1.732-17.32 10-1-1.732 17.32-10zM39.32 74l-1 1.732-17.32-10L22 64l17.32 10zm16.546 4.16l-1.732 1-10-17.32 1.732-1 10 17.32zM71 80h-2V60h2v20zm3.134.84l1.732 1-10 17.32-1.732-1 10-17.32zm24.026 3.294l1 1.732-17.32 10-1-1.732 17.32-10zM120 89v2h-20v-2h20zm-84.134 9.16l-1.732 1-10-17.32 1.732-1 10 17.32zM51 100h-2V80h2v20zm3.134.84l1.732 1-10 17.32-1.732-1 10-17.32zm24.026 3.294l1 1.732-17.32 10-1-1.732 17.32-10zM100 109v2H80v-2h20zm19.32 5l-1 1.732-17.32-10 1-1.732 17.32 10zM31 120h-2v-20h2v20z' fill='%23848484' fill-opacity='0.08' fill-rule='evenodd'/%3E%3C/svg%3E");
+@layer base {
+  button {
+    cursor: pointer;
+  }
+
+  /* Only unstyled links get a colour, so classes on the others apply. */
+  a:not([class]) {
+    color: #2563eb;
+  }
+
+  a:not([class]):where(.dark, .dark *) {
+    color: #93c5fd;
+  }
+
+  body {
+    background-color: #f8fafc;
+  }
+
+  body:where(.dark, .dark *) {
+    background-color: #0a0a0a;
+    color-scheme: dark;
+  }
 }
 
-body, aside {
-  background-color: #f8fafc;
+@layer components {
+  .nav-group {
+    @apply mt-4 mb-1 px-3 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500;
+  }
+
+  .nav-link {
+    @apply flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-neutral-800/70 dark:hover:text-white;
+  }
+
+  .nav-link > i {
+    @apply w-4 text-center;
+  }
+
+  .nav-link[aria-current="page"] {
+    @apply bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300;
+  }
+
+  .nav-badge {
+    @apply ml-auto text-xs font-semibold tabular-nums text-orange-600 dark:text-orange-300;
+  }
+
+  .btn {
+    @apply inline-flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-neutral-800 dark:bg-neutral-900 dark:text-gray-200 dark:hover:bg-neutral-800;
+  }
 }
 
-body:where(.dark, .dark *), aside:where(.dark, .dark *), #navbar-menu:where(.dark, .dark *) {
-  background-image: 
-    linear-gradient(135deg, rgba(57, 124, 175, 0.05) 0%, transparent 70%),
-    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M9 0h2v20H9V0zm25.134.84l1.732 1-10 17.32-1.732-1 10-17.32zm-20 20l1.732 1-10 17.32-1.732-1 10-17.32zM58.16 4.134l1 1.732-17.32 10-1-1.732 17.32-10zm-40 40l1 1.732-17.32 10-1-1.732 17.32-10zM80 9v2H60V9h20zM20 69v2H0v-2h20zm79.32-55l-1 1.732-17.32-10L82 4l17.32 10zm-80 80l-1 1.732-17.32-10L2 84l17.32 10zm96.546-75.84l-1.732 1-10-17.32 1.732-1 10 17.32zm-100 100l-1.732 1-10-17.32 1.732-1 10 17.32zM38.16 24.134l1 1.732-17.32 10-1-1.732 17.32-10zM60 29v2H40v-2h20zm19.32 5l-1 1.732-17.32-10L62 24l17.32 10zm16.546 4.16l-1.732 1-10-17.32 1.732-1 10 17.32zM111 40h-2V20h2v20zm3.134.84l1.732 1-10 17.32-1.732-1 10-17.32zM40 49v2H20v-2h20zm19.32 5l-1 1.732-17.32-10L42 44l17.32 10zm16.546 4.16l-1.732 1-10-17.32 1.732-1 10 17.32zM91 60h-2V40h2v20zm3.134.84l1.732 1-10 17.32-1.732-1 10-17.32zm24.026 3.294l1 1.732-17.32 10-1-1.732 17.32-10zM39.32 74l-1 1.732-17.32-10L22 64l17.32 10zm16.546 4.16l-1.732 1-10-17.32 1.732-1 10 17.32zM71 80h-2V60h2v20zm3.134.84l1.732 1-10 17.32-1.732-1 10-17.32zm24.026 3.294l1 1.732-17.32 10-1-1.732 17.32-10zM120 89v2h-20v-2h20zm-84.134 9.16l-1.732 1-10-17.32 1.732-1 10 17.32zM51 100h-2V80h2v20zm3.134.84l1.732 1-10 17.32-1.732-1 10-17.32zm24.026 3.294l1 1.732-17.32 10-1-1.732 17.32-10zM100 109v2H80v-2h20zm19.32 5l-1 1.732-17.32-10 1-1.732 17.32 10zM31 120h-2v-20h2v20z' fill='%23848484' fill-opacity='0.08' fill-rule='evenodd'/%3E%3C/svg%3E");
+/* With a mouse, row actions show on hover or keyboard focus; touch screens always show them. */
+@media (hover: hover) {
+  .lib-row:not(:hover, :focus-within) .lib-actions {
+    opacity: 0;
+  }
 }
 
-body:where(.dark, .dark *), aside:where(.dark, .dark *) {
-  background-color: #000000;
+@media (width < 48rem) {
+  #default-sidebar {
+    visibility: hidden;
+    translate: -100% 0;
+  }
+
+  body.nav-open #default-sidebar {
+    visibility: visible;
+    translate: 0 0;
+  }
 }
 
 @layer utilities {

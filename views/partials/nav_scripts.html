@@ -1,0 +1,72 @@
+{{define "nav_scripts"}}
+<script>
+  (function () {
+    // Pages without their own menu entry highlight the section they belong to.
+    var aliases = { "/": "/dashboard", "/tag": "/library" };
+
+    function markCurrentPage() {
+      var path = location.pathname;
+      var alias = aliases[path] || aliases["/" + path.split("/")[1]];
+      if (alias) path = alias;
+      var best = null, bestLength = 0;
+      document.querySelectorAll("#default-sidebar .nav-link").forEach(function (link) {
+        link.removeAttribute("aria-current");
+        var href = link.getAttribute("href");
+        var matches = href.indexOf("?") > -1
+          ? href === path + location.search
+          : path === href || path.indexOf(href + "/") === 0;
+        if (matches && href.length > bestLength) { best = link; bestLength = href.length; }
+      });
+      if (best) best.setAttribute("aria-current", "page");
+    }
+
+    function setMenu(open) {
+      document.body.classList.toggle("nav-open", open);
+      document.getElementById("nav-backdrop").classList.toggle("hidden", !open);
+      document.getElementById("navbar-toggle").setAttribute("aria-expanded", open);
+    }
+
+    var focusSearch = false;
+    function focusSearchWhenReady() {
+      var search = document.getElementById("search-query");
+      if (focusSearch && search) { focusSearch = false; search.focus(); }
+    }
+
+    document.addEventListener("DOMContentLoaded", markCurrentPage);
+    ["htmx:pushedIntoHistory", "htmx:historyRestore"].forEach(function (name) {
+      document.addEventListener(name, markCurrentPage);
+    });
+    document.addEventListener("htmx:afterSettle", focusSearchWhenReady);
+
+    document.addEventListener("click", function (e) {
+      if (e.target.closest("#navbar-toggle")) setMenu(true);
+      else if (e.target.closest("[data-nav-close], #default-sidebar a")) setMenu(false);
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") setMenu(false);
+      // "/" jumps to the library search from anywhere.
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      focusSearch = true;
+      if (document.getElementById("search-query")) focusSearchWhenReady();
+      else document.querySelector('#default-sidebar nav a[href="/library"]').click();
+    });
+
+    // Swipe from the left edge opens the menu, swipe left closes it.
+    var startX = 0, startY = 0;
+    document.addEventListener("touchstart", function (e) {
+      startX = e.changedTouches[0].clientX;
+      startY = e.changedTouches[0].clientY;
+    }, { passive: true });
+    document.addEventListener("touchend", function (e) {
+      var dx = e.changedTouches[0].clientX - startX;
+      var dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+      if (dx < 0) setMenu(false);
+      else if (startX < 40) setMenu(true);
+    }, { passive: true });
+  })();
+</script>
+{{end}}
