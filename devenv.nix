@@ -79,15 +79,24 @@
       '';
     };
 
+  # Run with: devenv shell -- unit-tests [packages]
+  scripts.unit-tests.exec = ''
+    # A host LD_LIBRARY_PATH can stop the Nix ffmpeg from loading.
+    env -u LD_LIBRARY_PATH gotestsum --format testname -- "''${@:-./src/...}"
+  '';
+
   # https://devenv.sh/tests/
-  # Run with: devenv test
+  # Run with: devenv test (add --verbose to see the output of passing tests)
   enterTest = ''
-    gotestsum -- ./src/...
+    unit-tests
   '';
 
   # https://devenv.sh/processes/
   # Run with: devenv up
-  processes.soulsolid.exec = "npm run dev";
+  # Left out of `devenv test`, which would otherwise start it.
+  processes = lib.optionalAttrs (!config.devenv.isTesting) {
+    soulsolid.exec = "npm run dev";
+  };
 
   # https://devenv.sh/basics/
   enterShell = ''
