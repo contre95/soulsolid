@@ -39,13 +39,13 @@ func NewService(cfg *config.Manager) *Service {
 var audioMIME = map[string]string{
 	".mp3":  "audio/mpeg",
 	".flac": "audio/flac",
-	// Not supported in soulsolid yet
-	".wav":  "audio/wav",
-	".aac":  "audio/aac",
 	".m4a":  "audio/mp4",
 	".ogg":  "audio/ogg",
 	".opus": "audio/ogg",
-	".wma":  "audio/x-ms-wma",
+	".wav":  "audio/wav",
+	// Not supported in soulsolid yet
+	".aac": "audio/aac",
+	".wma": "audio/x-ms-wma",
 }
 
 // Stream validates that path is within the library or download directory,

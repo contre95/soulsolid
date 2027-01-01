@@ -75,7 +75,7 @@ Downloads run as background [jobs](features/jobs.md). Once done, [import](import
 
 After downloading, Soulsolid writes the track's details into the audio file's tags:
 
-### For MP3 files (ID3v2 tags):
+### For MP3 and WAV files (ID3v2 tags):
 
 - Title, Artist, Album, Year, Genre
 - Track/Position in set, Disc number
@@ -87,3 +87,9 @@ After downloading, Soulsolid writes the track's details into the audio file's ta
 
 - Similar metadata fields as MP3
 - Additional Vorbis-specific fields like VERSION, DISCNUMBER
+
+### For Ogg Vorbis, Opus and M4A files (Vorbis comments or MP4 atoms):
+
+- The same fields as FLAC
+
+Multiple artists are stored as one joined value in MP3, WAV and M4A files, and as one value per artist in the others.

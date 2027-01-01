@@ -31,7 +31,7 @@ In the **Import** section, enter the folder to import (it defaults to your downl
 folder) and start the import. It runs in the background as a [job](./jobs.md), so you
 can follow its progress and log in the **Jobs** section.
 
-Only **MP3** and **FLAC** files are imported; anything else in the folder is ignored.
+Only **MP3**, **FLAC**, **M4A**, **Ogg**, **Opus** and **WAV** files are imported; anything else in the folder is ignored.
 
 For each file, Soulsolid:
 
@@ -106,8 +106,8 @@ duplicates (use *Replace* for those), and *Replace* only touches duplicates.
 
 ## Cleaning up the download folder
 
-After importing, **Prune Download Path** (in the Import section) deletes the MP3 and
-FLAC files left in your download folder and clears the review queue. Use it when you've finished reviewing and want to
+After importing, **Prune Download Path** (in the Import section) deletes the audio
+files it imports (MP3, FLAC, M4A, Ogg, Opus, WAV) left in your download folder and clears the review queue. Use it when you've finished reviewing and want to
 start fresh.
 
 ## Configuration

@@ -1,20 +1,22 @@
 package tag
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/bogem/id3v2/v2"
 	"github.com/contre95/soulsolid/src/music"
-	"github.com/dhowden/tag"
+	"go.senan.xyz/taglib"
 )
 
-// TagReader is an implementation of the MetadataReader interface that uses the dhowden/tag library.
+// TagReader is an implementation of the MetadataReader interface that reads
+// tags, audio properties and artwork with TagLib.
 type TagReader struct{}
 
 // NewTagReader creates a new TagReader
@@ -52,46 +54,102 @@ func parseArtists(artistString string) []*music.Artist {
 	return []*music.Artist{{Name: strings.TrimSpace(artistString)}}
 }
 
+// parseArtistValues parses each value of a multi-valued artist field with parseArtists.
+func parseArtistValues(values []string) []*music.Artist {
+	var artists []*music.Artist
+	for _, value := range values {
+		artists = append(artists, parseArtists(value)...)
+	}
+	return artists
+}
+
+// fileTags holds a file's tags as TagLib reports them, keyed by upper-cased
+// field name: TagLib maps ID3 frames, MP4 atoms and Vorbis comments to common
+// names such as ARTIST or ACOUSTID_ID, and repeats a value for each instance
+// of a repeated field.
+type fileTags map[string][]string
+
+// readFileTags reads every tag of the file with TagLib.
+func readFileTags(filePath string) (fileTags, error) {
+	raw, err := taglib.ReadTags(filePath)
+	if err != nil {
+		return nil, err
+	}
+	tags := make(fileTags, len(raw))
+	for key, values := range raw {
+		key = strings.ToUpper(key)
+		tags[key] = append(tags[key], values...)
+	}
+	return tags, nil
+}
+
+// first returns the first non-empty value of the first of keys the file has.
+func (t fileTags) first(keys ...string) string {
+	for _, key := range keys {
+		for _, value := range t[key] {
+			if value = strings.TrimSpace(value); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+// parseYear reads the year from a date such as 2001 or 2001-05-17.
+func parseYear(date string) int {
+	if len(date) < 4 {
+		return 0
+	}
+	year, _ := strconv.Atoi(date[:4])
+	return year
+}
+
+// parseNumber reads a track or disc number such as 3 or 3/12.
+func parseNumber(value string) int {
+	number, _, _ := strings.Cut(value, "/")
+	n, _ := strconv.Atoi(strings.TrimSpace(number))
+	return n
+}
+
 // Read reads metadata from a music file.
 func (r *TagReader) ReadFileTags(ctx context.Context, filePath string) (*music.Track, error) {
-	file, err := os.Open(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to open file: %w", err)
-	}
-	defer file.Close()
-
-	tags, err := tag.ReadFrom(file)
+	tags, err := readFileTags(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read tags: %w", err)
 	}
+	track := r.trackFromTags(tags, filePath)
+	// Try to extract basic audio properties
+	r.extractAudioProperties(track)
+	return track, nil
+}
 
-	trackNumber, _ := tags.Track()
-	discNumber, _ := tags.Disc()
-
-	// Get album artist, fall back to track artist if empty
-	albumArtist := tags.AlbumArtist()
-	if albumArtist == "" {
-		albumArtist = tags.Artist()
-	}
-
+// trackFromTags returns the track a file's tags describe, without the audio
+// properties.
+func (r *TagReader) trackFromTags(tags fileTags, filePath string) *music.Track {
 	// Parse multiple artists for track and album
-	trackArtists := parseArtists(tags.Artist())
-	albumArtists := parseArtists(albumArtist)
+	trackArtists := parseArtistValues(tags[taglib.Artist])
+	albumArtists := parseArtistValues(tags[taglib.AlbumArtist])
+
+	// Fall back to the track artists if there is no album artist
+	if len(albumArtists) == 0 {
+		albumArtists = parseArtistValues(tags[taglib.Artist])
+	}
 
 	track := &music.Track{
 		Path:  filePath,
-		Title: tags.Title(),
+		Title: tags.first(taglib.Title),
 		Album: &music.Album{
-			Title:   tags.Album(),
+			Title:   tags.first(taglib.Album),
 			Artists: make([]music.ArtistRole, 0, len(albumArtists)),
 		},
 		Artists: make([]music.ArtistRole, 0, len(trackArtists)),
 		Metadata: music.Metadata{
-			Year:        tags.Year(),
-			Genre:       tags.Genre(),
-			TrackNumber: trackNumber,
-			DiscNumber:  discNumber,
-			Composer:    tags.Composer(),
+			// YEAR is the legacy Vorbis field the writer adds next to DATE
+			Year:        parseYear(tags.first(taglib.Date, "YEAR")),
+			Genre:       tags.first(taglib.Genre),
+			TrackNumber: parseNumber(tags.first(taglib.TrackNumber)),
+			DiscNumber:  parseNumber(tags.first(taglib.DiscNumber)),
+			Composer:    tags.first(taglib.Composer),
 		},
 		HasLyrics: true,
 	}
@@ -113,29 +171,29 @@ func (r *TagReader) ReadFileTags(ctx context.Context, filePath string) (*music.T
 	}
 
 	// Set format from file extension
-	ext := strings.ToLower(filepath.Ext(filePath))
-	track.Format = strings.TrimPrefix(ext, ".")
+	track.Format = strings.TrimPrefix(strings.ToLower(filepath.Ext(filePath)), ".")
 
-	// Try to read additional metadata from raw tags
-	r.readAdditionalMetadata(tags, track, filePath)
+	// Try to read additional metadata from the remaining tags
+	r.readAdditionalMetadata(tags, track)
 
-	return track, nil
+	return track
 }
 
 // readAdditionalMetadata attempts to read additional metadata fields from tags
-func (r *TagReader) readAdditionalMetadata(tags tag.Metadata, track *music.Track, filePath string) {
-	// Try to read ISRC from various tag fields
+func (r *TagReader) readAdditionalMetadata(tags fileTags, track *music.Track) {
+	// Try to read ISRC from the tags
 	if isrc := r.findISRC(tags); isrc != "" {
 		track.ISRC = isrc
 	}
 
-	// Try to read BPM from various tag fields
+	// Try to read BPM from the tags
 	if bpm := r.findBPM(tags); bpm > 0 {
 		track.Metadata.BPM = bpm
 	}
 
-	// Try to read lyrics from tags
-	if lyrics := r.readLyrics(tags, filePath); lyrics != "" {
+	// Try to read lyrics from tags. TagLib reports both ID3 USLT and the
+	// TXXX:LYRICS frame older versions wrote to MP3 as LYRICS.
+	if lyrics := tags.first(taglib.Lyrics, "UNSYNCEDLYRICS"); lyrics != "" {
 		slog.Debug("Found lyrics in file", "path", track.Path, "lyrics", lyrics)
 		track.Metadata.Lyrics = lyrics
 		track.HasLyrics = true
@@ -144,7 +202,7 @@ func (r *TagReader) readAdditionalMetadata(tags tag.Metadata, track *music.Track
 	}
 
 	// Try to read chromaprint fingerprint from tags
-	if fingerprint := r.readChromaprintFingerprint(tags); fingerprint != "" {
+	if fingerprint := tags.first("CHROMAPRINT_FINGERPRINT", "CHROMAPRINT", "FINGERPRINT"); fingerprint != "" {
 		slog.Debug("Found chromaprint fingerprint in file", "path", track.Path, "fingerprint", fingerprint)
 		track.ChromaprintFingerprint = fingerprint
 	} else {
@@ -152,7 +210,7 @@ func (r *TagReader) readAdditionalMetadata(tags tag.Metadata, track *music.Track
 	}
 
 	// Try to read AcoustID from tags
-	if acoustID := r.readAcoustID(tags); acoustID != "" {
+	if acoustID := tags.first(taglib.AcoustIDID, "ACOUSTID"); acoustID != "" {
 		slog.Debug("Found AcoustID in file", "path", track.Path, "acoustID", acoustID)
 		if track.Attributes == nil {
 			track.Attributes = make(map[string]string)
@@ -162,295 +220,124 @@ func (r *TagReader) readAdditionalMetadata(tags tag.Metadata, track *music.Track
 		slog.Debug("No AcoustID found in file", "path", track.Path)
 	}
 
-	// Try to extract basic audio properties
-	r.extractAudioProperties(track)
+	// ID3 keeps a title's version in its subtitle frame, which TagLib calls
+	// SUBTITLE; the writer stores it there for MP3 and WAV and as VERSION elsewhere
+	track.TitleVersion = tags.first("VERSION", taglib.Subtitle)
+
+	// ReplayGain values read like "-6.50 dB"
+	if gain := tags.first("REPLAYGAIN_TRACK_GAIN"); gain != "" {
+		if value, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(gain), "dB")), 64); err == nil {
+			track.Metadata.Gain = value
+		}
+	}
 }
 
-// readLyrics attempts to read lyrics from various tag fields
-func (r *TagReader) readLyrics(tags tag.Metadata, filePath string) string {
-	// Check file extension
-	ext := strings.ToLower(filepath.Ext(filePath))
-
-	// For MP3 files, try to read TXXX frames directly using id3v2 library
-	if ext == ".mp3" {
-		if lyrics := r.readLyricsFromMP3(filePath); lyrics != "" {
-			return lyrics
-		}
+// extractAudioProperties reads the audio properties of the file with TagLib.
+// They are left unset if TagLib cannot read the file.
+func (r *TagReader) extractAudioProperties(track *music.Track) {
+	props, err := taglib.ReadProperties(track.Path)
+	// TagLib returns empty properties, not an error, for a file it can't parse
+	if err == nil && props.Format == "" {
+		err = taglib.ErrInvalidFile
 	}
-
-	// First try the standard library method
-	if lyrics := tags.Lyrics(); lyrics != "" {
-		return lyrics
-	}
-
-	// Try to read from raw tags for lyric fields
-	if rawTags := tags.Raw(); rawTags != nil {
-		slog.Debug("Available raw tags", "tags", getTagKeys(rawTags))
-		// Check for common lyric field names in different formats
-		lyricFields := []string{"LYRICS", "UNSYNCEDLYRICS", "USLT", "USLT0", "USLT1", "Lyrics", "UnsyncedLyrics"}
-		for _, field := range lyricFields {
-			if value := rawTags[field]; value != nil {
-				slog.Debug("Found lyric field", "field", field)
-				if str, ok := value.(string); ok && str != "" {
-					return str
-				}
-				// Handle byte slices
-				if bytes, ok := value.([]byte); ok && len(bytes) > 0 {
-					return string(bytes)
-				}
-			}
-		}
-
-		// Check for TXXX frames (user-defined text frames in ID3v2)
-		// TXXX frames might be stored as a map or array
-		if txxxValue := rawTags["TXXX"]; txxxValue != nil {
-			slog.Debug("Found TXXX field", "value", txxxValue)
-			// TXXX might be a slice of frames or a single frame
-			if frames, ok := txxxValue.([]any); ok {
-				for _, frame := range frames {
-					if frameMap, ok := frame.(map[string]any); ok {
-						if desc, ok := frameMap["Description"].(string); ok && desc == "LYRICS" {
-							if value, ok := frameMap["Value"].(string); ok && value != "" {
-								slog.Debug("Found lyrics in TXXX frame", "description", desc, "value", value)
-								return value
-							}
-						}
-					}
-				}
-			}
-			// TXXX might be a map with description as key
-			if txxxMap, ok := txxxValue.(map[string]any); ok {
-				if lyrics, ok := txxxMap["LYRICS"]; ok {
-					if str, ok := lyrics.(string); ok && str != "" {
-						slog.Debug("Found lyrics in TXXX map", "value", str)
-						return str
-					}
-				}
-			}
-		}
-	}
-
-	return ""
-}
-
-// readLyricsFromMP3 reads lyrics from MP3 TXXX frames using id3v2 library
-func (r *TagReader) readLyricsFromMP3(filePath string) string {
-	tag, err := id3v2.Open(filePath, id3v2.Options{Parse: true})
 	if err != nil {
-		slog.Debug("Failed to open MP3 file for lyrics reading", "error", err)
+		slog.Warn("Failed to read audio properties", "path", track.Path, "error", err)
+		return
+	}
+
+	track.Metadata.Duration = int(props.Length.Round(time.Second) / time.Second)
+	track.Bitrate = int(props.BitRate)
+	track.SampleRate = int(props.SampleRate)
+	track.Channels = int(props.Channels)
+	// Lossy formats have no bit depth. TagLib reports none for them, except
+	// for AAC, where it returns the nominal 16 bits of the MP4 sample entry.
+	if props.InnerCodec != "aac" {
+		track.BitDepth = int(props.BitDepth)
+	}
+}
+
+// findISRC returns the first ISRC in the tags
+func (r *TagReader) findISRC(tags fileTags) string {
+	strValue := tags.first(taglib.ISRC)
+	if strValue == "" {
+		slog.Debug("No ISRC found in standard fields")
 		return ""
 	}
-	defer tag.Close()
-
-	// Get TXXX frames (user-defined text frames)
-	frames := tag.GetFrames("TXXX")
-	for _, f := range frames {
-		if userFrame, ok := f.(id3v2.UserDefinedTextFrame); ok {
-			if userFrame.Description == "LYRICS" && userFrame.Value != "" {
-				slog.Debug("Found lyrics in MP3 TXXX frame", "value", userFrame.Value)
-				return userFrame.Value
-			}
+	slog.Debug("Processing ISRC field", "value", strValue)
+	// Handle multiple ISRCs separated by "/" - take only the first one
+	if first, _, found := strings.Cut(strValue, "/"); found {
+		if firstISRC := strings.TrimSpace(first); firstISRC != "" {
+			slog.Debug("Returning first ISRC from slash-separated", "isrc", firstISRC)
+			return firstISRC
 		}
 	}
-
-	return ""
-}
-
-// readChromaprintFingerprint attempts to read chromaprint fingerprint from various tag fields
-func (r *TagReader) readChromaprintFingerprint(tags tag.Metadata) string {
-	// Try to read from raw tags for chromaprint fingerprint fields
-	if rawTags := tags.Raw(); rawTags != nil {
-		// Check for common chromaprint fingerprint field names in different formats
-		fingerprintFields := []string{"CHROMAPRINT_FINGERPRINT", "CHROMAPRINT", "FINGERPRINT", "chromaprint_fingerprint", "chromaprint", "fingerprint"}
-		for _, field := range fingerprintFields {
-			if value := rawTags[field]; value != nil {
-				slog.Debug("Found chromaprint fingerprint field", "field", field)
-				if str, ok := value.(string); ok && str != "" {
-					return str
-				}
-				// Handle byte slices
-				if bytes, ok := value.([]byte); ok && len(bytes) > 0 {
-					return string(bytes)
-				}
-			}
-		}
+	// Handle concatenated or overlong ISRCs by taking the first 12 characters
+	if len(strValue) > 12 {
+		result := strValue[:12]
+		slog.Debug("Returning first 12 chars of long ISRC", "isrc", result)
+		return result
 	}
-
-	return ""
-}
-
-// readAcoustID attempts to read AcoustID from various tag fields
-func (r *TagReader) readAcoustID(tags tag.Metadata) string {
-	// Try to read from raw tags for AcoustID fields
-	if rawTags := tags.Raw(); rawTags != nil {
-		// Check for common AcoustID field names in different formats
-		acoustIDFields := []string{"ACOUSTID_ID", "ACOUSTID", "acoustid_id", "acoustid"}
-		for _, field := range acoustIDFields {
-			if value := rawTags[field]; value != nil {
-				slog.Debug("Found AcoustID field", "field", field)
-				if str, ok := value.(string); ok && str != "" {
-					return str
-				}
-				// Handle byte slices
-				if bytes, ok := value.([]byte); ok && len(bytes) > 0 {
-					return string(bytes)
-				}
-			}
-		}
-	}
-
-	return ""
-}
-
-// getTagKeys returns a slice of all tag field names for debugging
-func getTagKeys(rawTags map[string]any) []string {
-	keys := make([]string, 0, len(rawTags))
-	for k := range rawTags {
-		keys = append(keys, k)
-	}
-	return keys
-}
-
-// extractAudioProperties attempts to extract audio properties from the file
-func (r *TagReader) extractAudioProperties(track *music.Track) {
-	// For FLAC files, we can make some reasonable assumptions and estimates
-	if track.Format == "flac" {
-		// FLAC files are typically 44.1kHz, 16-bit, stereo
-		track.SampleRate = 44100
-		track.BitDepth = 16
-		track.Channels = 2
-
-		// Calculate bitrate and duration based on file size
-		if fileInfo, err := os.Stat(track.Path); err == nil {
-			fileSizeBytes := fileInfo.Size()
-			fileSizeBits := fileSizeBytes * 8
-
-			// For FLAC, typical bitrates are 700-1200 kbps
-			// Let's estimate based on common FLAC compression ratios
-			// CD quality uncompressed: 44.1kHz * 16-bit * 2 channels = 1,411,200 bps = 1411 kbps
-			// FLAC compression ratio is typically 0.6-0.8, so ~850-1130 kbps
-			estimatedBitrate := 1000 // kbps - reasonable average for FLAC
-
-			track.Bitrate = estimatedBitrate
-
-			// Calculate duration: (file_size_bits) / (bitrate * 1000) = seconds
-			calculatedDuration := int(fileSizeBits / int64(estimatedBitrate*1000))
-			track.Metadata.Duration = calculatedDuration
-		}
-	}
-}
-
-// findISRC attempts to find ISRC in various tag fields
-func (r *TagReader) findISRC(tags tag.Metadata) string {
-	rawTags := tags.Raw()
-	// Debug: print all available tag fields that might contain ISRC
-	for key, value := range rawTags {
-		if strings.Contains(strings.ToUpper(key), "ISRC") || strings.Contains(strings.ToUpper(key), "TSRC") {
-			if strValue, ok := value.(string); ok && strValue != "" {
-				slog.Debug("Found potential ISRC field", "key", key, "value", strValue, "length", len(strValue))
-			}
-		}
-	}
-
-	// Try common ISRC field names (both uppercase and lowercase)
-	isrcFields := []string{"ISRC", "isrc", "TSRC", "tsrc", "ISRC1", "isrc1", "ISRC2", "isrc2"}
-
-	for _, field := range isrcFields {
-		if value, ok := rawTags[field]; ok {
-			if strValue, ok := value.(string); ok && strValue != "" {
-				slog.Debug("Processing ISRC field", "field", field, "value", strValue)
-				// Handle multiple ISRCs separated by "/" - take only the first one
-				if strings.Contains(strValue, "/") {
-					parts := strings.Split(strValue, "/")
-					if len(parts) > 0 {
-						firstISRC := strings.TrimSpace(parts[0])
-						if firstISRC != "" {
-							slog.Debug("Returning first ISRC from slash-separated", "isrc", firstISRC)
-							return firstISRC
-						}
-					}
-				}
-				// Handle concatenated ISRCs without separators (take first 12 chars if multiple of 12)
-				strValue = strings.TrimSpace(strValue)
-				if len(strValue) > 12 && len(strValue)%12 == 0 {
-					result := strValue[:12]
-					slog.Debug("Returning first 12 chars of concatenated ISRC", "isrc", result)
-					return result
-				}
-				// Handle any ISRC longer than 12 characters by taking the first 12
-				if len(strValue) > 12 {
-					result := strValue[:12]
-					slog.Debug("Returning first 12 chars of long ISRC", "isrc", result)
-					return result
-				}
-				slog.Debug("Returning ISRC as-is", "isrc", strValue)
-				return strValue
-			}
-		}
-	}
-
-	slog.Debug("No ISRC found in standard fields")
-	return ""
+	slog.Debug("Returning ISRC as-is", "isrc", strValue)
+	return strValue
 }
 
 // ReadArtwork reads embedded artwork from a music file.
 // Returns the raw image bytes, MIME type, and any error.
 // Returns nil bytes (no error) if the file has no embedded artwork.
 func (r *TagReader) ReadArtwork(filePath string) ([]byte, string, error) {
-	file, err := os.Open(filePath)
+	data, err := taglib.ReadImage(filePath)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to open file: %w", err)
+		return nil, "", fmt.Errorf("failed to read artwork: %w", err)
 	}
-	defer file.Close()
-
-	tags, err := tag.ReadFrom(file)
-	if err != nil {
-		return nil, "", fmt.Errorf("failed to read tags: %w", err)
-	}
-
-	pic := tags.Picture()
-	if pic == nil {
+	if len(data) == 0 {
 		return nil, "", nil
 	}
+	data = trimImagePadding(data)
 
-	mimeType := pic.MIMEType
-	if mimeType == "" {
+	// The type comes from the image bytes, falling back to JPEG
+	mimeType := http.DetectContentType(data)
+	if !strings.HasPrefix(mimeType, "image/") {
 		mimeType = "image/jpeg"
 	}
 
-	return pic.Data, mimeType, nil
+	return data, mimeType, nil
 }
 
-// findBPM attempts to find BPM in various tag fields
-func (r *TagReader) findBPM(tags tag.Metadata) float64 {
-	rawTags := tags.Raw()
-	// Debug: print all available tag fields that might contain BPM
-	for key, value := range rawTags {
-		if strings.Contains(strings.ToUpper(key), "BPM") || strings.Contains(strings.ToUpper(key), "TBPM") {
-			if strValue, ok := value.(string); ok && strValue != "" {
-				slog.Debug("Found potential BPM field", "key", key, "value", strValue)
-			}
+// imageSignatures are the leading bytes of the formats covers come in: JPEG,
+// PNG, GIF and WebP.
+var imageSignatures = [][]byte{{0xFF, 0xD8, 0xFF}, []byte("\x89PNG\r\n\x1a\n"), []byte("GIF8"), []byte("RIFF")}
+
+// trimImagePadding drops the zero bytes some taggers leave in front of an
+// embedded image. One wrote ID3v2 APIC frames whose UTF-16 description ends
+// in three zero bytes instead of two, so TagLib, following the spec, returns
+// the image after a stray 00 that browsers refuse to decode. Data that does
+// not then start like an image is returned as it was.
+func trimImagePadding(data []byte) []byte {
+	trimmed := bytes.TrimLeft(data, "\x00")
+	if len(trimmed) == len(data) || len(data)-len(trimmed) > 4 {
+		return data
+	}
+	for _, signature := range imageSignatures {
+		if bytes.HasPrefix(trimmed, signature) {
+			return trimmed
 		}
 	}
+	return data
+}
 
-	// Try common BPM field names (both uppercase and lowercase)
-	bpmFields := []string{"BPM", "bpm", "TBPM", "tbpm"}
-
-	for _, field := range bpmFields {
-		if value, ok := rawTags[field]; ok {
-			if strValue, ok := value.(string); ok && strValue != "" {
-				slog.Debug("Processing BPM field", "field", field, "value", strValue)
-				// Parse as float64
-				if bpm, err := strconv.ParseFloat(strings.TrimSpace(strValue), 64); err == nil && bpm > 0 {
-					slog.Debug("Returning BPM", "bpm", bpm)
-					return bpm
-				} else {
-					slog.Debug("Failed to parse BPM", "value", strValue, "error", err)
-				}
-			}
-		}
+// findBPM returns the BPM in the tags, or 0 if there is none
+func (r *TagReader) findBPM(tags fileTags) float64 {
+	strValue := tags.first(taglib.BPM)
+	if strValue == "" {
+		slog.Debug("No BPM found in standard fields")
+		return 0
 	}
-
-	slog.Debug("No BPM found in standard fields")
-	return 0
+	slog.Debug("Processing BPM field", "value", strValue)
+	bpm, err := strconv.ParseFloat(strValue, 64)
+	if err != nil || bpm <= 0 {
+		slog.Debug("Failed to parse BPM", "value", strValue, "error", err)
+		return 0
+	}
+	slog.Debug("Returning BPM", "bpm", bpm)
+	return bpm
 }

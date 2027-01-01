@@ -47,6 +47,10 @@ Imports every supported audio file in a folder and its subfolders. This is the m
 **Supported file formats:**
 - MP3 (.mp3)
 - FLAC (.flac)
+- MP4 audio (.m4a)
+- Ogg Vorbis (.ogg)
+- Ogg Opus (.opus)
+- WAV (.wav)
 
 **Process:**
 1. Finds every supported audio file in the folder and its subfolders
