@@ -16,6 +16,10 @@ import (
 var supportedExtensions = map[string]bool{
 	".mp3":  true,
 	".flac": true,
+	".m4a":  true,
+	".ogg":  true,
+	".opus": true,
+	".wav":  true,
 }
 
 // ImportStats contains statistics about the import process

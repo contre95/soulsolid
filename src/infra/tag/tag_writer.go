@@ -9,39 +9,25 @@ import (
 	"image/png"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
 	_ "image/gif"
 
-	"github.com/bogem/id3v2/v2"
 	"github.com/contre95/soulsolid/src/features/config"
 	"github.com/contre95/soulsolid/src/music"
-	"github.com/go-flac/flacpicture"
-	"github.com/go-flac/flacvorbis"
-	goflac "github.com/go-flac/go-flac"
 	"github.com/nfnt/resize"
+	"go.senan.xyz/taglib"
 	_ "golang.org/x/image/webp"
 )
 
-// TagWriter implements writing tags into files for MP3 and FLAC formats.
+// TagWriter implements writing tags into files for MP3, FLAC, Ogg Vorbis, Opus, MP4 and WAV
+// formats with TagLib.
 type TagWriter struct {
 	artworkConfig config.EmbeddedArtwork
 	mu            sync.Mutex
-}
-
-// SetCover embeds image data as cover art
-func (t *TagWriter) SetCover(tag *id3v2.Tag, imgData []byte, mimeType string) error {
-	pic := id3v2.PictureFrame{
-		Encoding:    id3v2.EncodingUTF8,
-		MimeType:    mimeType,
-		PictureType: id3v2.PTFrontCover,
-		Description: "Front cover",
-		Picture:     imgData,
-	}
-	tag.AddAttachedPicture(pic)
-	return nil
 }
 
 // NewTagWriter creates a new TagWriter.
@@ -49,440 +35,258 @@ func NewTagWriter(artworkConfig config.EmbeddedArtwork) *TagWriter {
 	return &TagWriter{artworkConfig: artworkConfig}
 }
 
-// removeExistingFields removes all existing fields with the given key from the Vorbis comment (case-insensitive)
-func removeExistingFields(vorbisComment *flacvorbis.MetaDataBlockVorbisComment, field string) {
-	prefix := strings.ToUpper(field) + "="
-	var filtered []string
-	for _, comment := range vorbisComment.Comments {
-		if !strings.HasPrefix(strings.ToUpper(comment), prefix) {
-			filtered = append(filtered, comment)
-		}
-	}
-	vorbisComment.Comments = filtered
-}
-
 // WriteFileTags writes metadata to the file.
 func (t *TagWriter) WriteFileTags(ctx context.Context, filePath string, track *music.Track) error {
 	ext := strings.ToLower(filepath.Ext(filePath))
 
 	switch ext {
-	case ".mp3":
-		return t.tagMP3(filePath, track)
-	case ".flac":
-		return t.tagFLAC(filePath, track)
+	case ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav":
+		return t.tagWithTagLib(filePath, track)
 	default:
 		return fmt.Errorf("unsupported format: %s", ext)
 	}
 }
 
-// tagMP3 handles MP3 tagging using id3v2 - minimal approach like working example.
-func (t *TagWriter) tagMP3(filePath string, track *music.Track) error {
+// tagWithTagLib tags every supported format using TagLib. It writes TagLib's
+// property keys, which TagLib maps to ID3v2 frames, Vorbis comments or MP4
+// atoms, but only those whose value differs from the file's: see changedTags.
+func (t *TagWriter) tagWithTagLib(filePath string, track *music.Track) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	tag, err := id3v2.Open(filePath, id3v2.Options{Parse: true})
+	current, err := readFileTags(filePath)
 	if err != nil {
-		return fmt.Errorf("failed to open MP3 file for tagging: %w", err)
+		return fmt.Errorf("failed to read the current tags: %w", err)
 	}
-	defer tag.Close()
-
-	// Set default encoding to UTF-8 to match working example app
-	tag.SetDefaultEncoding(id3v2.EncodingUTF8)
-
-	// Set minimal tags only (like working example app)
-	track.Pretty()
-
-	// Title - always set, replacing existing
-	tag.SetTitle(track.Title)
-
-	// Artist - always set, replacing existing
-	if len(track.Artists) > 0 {
-		artists := make([]string, 0, len(track.Artists))
-		for _, ar := range track.Artists {
-			if ar.Artist != nil {
-				artists = append(artists, ar.Artist.Name)
-			}
-		}
-		if len(artists) > 0 {
-			tag.SetArtist(strings.Join(artists, " / "))
+	if tags := changedTags(current, track, filePath); len(tags) > 0 {
+		if err := taglib.WriteTags(filePath, tags, 0); err != nil {
+			return fmt.Errorf("failed to write tags: %w", err)
 		}
 	}
-
-	if track.Album != nil {
-		tag.SetAlbum(track.Album.Title)
-	}
-
-	// Genre - set, or remove the frame entirely when cleared
-	tag.DeleteFrames(tag.CommonID("Genre"))
-	if track.Metadata.Genre != "" {
-		tag.SetGenre(track.Metadata.Genre)
-	}
-
-	// Year - set, or remove the frame entirely when cleared. Delete every
-	// year frame variant (v2.2/v2.3/v2.4) so a stale one can't resurface.
-	tag.DeleteFrames("TYER")
-	tag.DeleteFrames("TDRC")
-	tag.DeleteFrames("TDAT")
-	if track.Metadata.Year > 0 {
-		tag.SetYear(strconv.Itoa(track.Metadata.Year))
-	}
-
-	// ISRC - delete existing first so a cleared value removes the frame
-	tag.DeleteFrames("TSRC")
-	if track.ISRC != "" {
-		tag.AddTextFrame("TSRC", id3v2.EncodingUTF8, track.ISRC)
-	}
-
-	// Track number
-	tag.DeleteFrames("TRCK")
-	if track.Metadata.TrackNumber > 0 {
-		tag.AddTextFrame("TRCK", id3v2.EncodingUTF8, strconv.Itoa(track.Metadata.TrackNumber))
-	}
-
-	// Disc number
-	tag.DeleteFrames("TPOS")
-	if track.Metadata.DiscNumber > 0 {
-		tag.AddTextFrame("TPOS", id3v2.EncodingUTF8, strconv.Itoa(track.Metadata.DiscNumber))
-	}
-
-	// Composer
-	tag.DeleteFrames("TCOM")
-	if track.Metadata.Composer != "" {
-		tag.AddTextFrame("TCOM", id3v2.EncodingUTF8, track.Metadata.Composer)
-	}
-
-	// BPM
-	tag.DeleteFrames("TBPM")
-	if track.Metadata.BPM > 0 {
-		tag.AddTextFrame("TBPM", id3v2.EncodingUTF8, fmt.Sprintf("%.0f", track.Metadata.BPM))
-	}
-
-	// Delete all existing TXXX frames to avoid duplicates
-	tag.DeleteFrames("TXXX")
-
-	// Replay Gain
-	if track.Metadata.Gain != 0 {
-		tag.AddUserDefinedTextFrame(id3v2.UserDefinedTextFrame{
-			Encoding:    id3v2.EncodingUTF8,
-			Description: "REPLAYGAIN_TRACK_GAIN",
-			Value:       fmt.Sprintf("%.2f dB", track.Metadata.Gain),
-		})
-	}
-
-	// Title version (subtitle)
-	tag.DeleteFrames("TIT3")
-	if track.TitleVersion != "" {
-		tag.AddTextFrame("TIT3", id3v2.EncodingUTF8, track.TitleVersion)
-	}
-
-	// Chromaprint fingerprint
-	if track.ChromaprintFingerprint != "" {
-		tag.AddUserDefinedTextFrame(id3v2.UserDefinedTextFrame{
-			Encoding:    id3v2.EncodingUTF8,
-			Description: "CHROMAPRINT_FINGERPRINT",
-			Value:       track.ChromaprintFingerprint,
-		})
-	}
-
-	// AcoustID
-	acoustID := ""
-	if track.Attributes != nil {
-		acoustID = track.Attributes["acoustid"]
-	}
-	if acoustID != "" {
-		tag.AddUserDefinedTextFrame(id3v2.UserDefinedTextFrame{
-			Encoding:    id3v2.EncodingUTF8,
-			Description: "ACOUSTID_ID",
-			Value:       acoustID,
-		})
-	}
-
-	// Lyrics (using TXXX frame as fallback)
-	if track.Metadata.Lyrics != "" {
-		tag.AddUserDefinedTextFrame(id3v2.UserDefinedTextFrame{
-			Encoding:    id3v2.EncodingUTF8,
-			Description: "LYRICS",
-			Value:       track.Metadata.Lyrics,
-		})
-	}
-
-	// Cover artwork - embedded image only (URL references cause compatibility issues)
 	if track.Album != nil && len(track.Album.ArtworkData) > 0 {
-		mimeType := t.detectMimeType(track.Album.ArtworkData)
-
-		// Convert WebP to JPEG for better compatibility
-		if mimeType == "image/webp" {
-			if converted, err := t.convertToJPEG(track.Album.ArtworkData); err == nil {
-				track.Album.ArtworkData = converted
-				mimeType = "image/jpeg"
-				slog.Debug("Converted WebP artwork to JPEG", "filePath", filePath)
-			} else {
-				slog.Warn("Failed to convert WebP to JPEG, using original", "filePath", filePath, "error", err)
-			}
-		}
-
-		// Resize if configured
-		imgData := track.Album.ArtworkData
-		if t.artworkConfig.Enabled && t.artworkConfig.Size > 0 {
-			if resized, err := t.resizeImage(track.Album.ArtworkData, t.artworkConfig.Size); err == nil {
-				// Validate that resized image is still valid
-				if _, _, err := image.Decode(bytes.NewReader(resized)); err == nil {
-					imgData = resized
-					slog.Debug("Artwork resized successfully", "filePath", filePath, "originalSize", len(track.Album.ArtworkData), "resizedSize", len(resized))
-				} else {
-					slog.Warn("Resized artwork is invalid, using original", "filePath", filePath, "error", err)
-				}
-			} else {
-				slog.Warn("Failed to resize artwork during tagging", "filePath", filePath, "error", err)
-			}
-		}
-
-		// Final validation and embedding
-		if _, _, err := image.Decode(bytes.NewReader(imgData)); err != nil {
-			slog.Warn("Artwork data is invalid, skipping embedding", "filePath", filePath, "error", err)
-		} else {
-			if err := t.SetCover(tag, imgData, mimeType); err != nil {
-				slog.Warn("Failed to set cover image", "filePath", filePath, "error", err)
-			} else {
-				slog.Debug("Embedded artwork image", "filePath", filePath, "bytes", len(imgData), "mimeType", mimeType)
-			}
-		}
+		t.embedArtwork(filePath, track.Album.ArtworkData)
 	}
 
-	if err := tag.Save(); err != nil {
-		return fmt.Errorf("failed to save MP3 tags: %w", err)
-	}
-
-	slog.Info("Tagged MP3 successfully",
-		"filePath", filePath,
-		"title", track.Title,
-		"artist", tag.Artist(),
-		"album", tag.Album(),
-	)
+	slog.Info("Tagged file successfully", "filePath", filePath, "title", track.Title)
 
 	return nil
 }
 
-// Helper: build title + version (e.g., "Song (Live)")
+// sameValue tells, for the keys tagLibTags writes from a track field, whether
+// the file's tags, read back as a track, already hold the track's value. The
+// file may spell the same value its own way: a full date for the year, a
+// total after the track number, more genres after the first, or artists
+// joined by "feat.".
+var sameValue = map[string]func(file, track *music.Track) bool{
+	taglib.Title:       func(f, t *music.Track) bool { return f.Title == t.Title },
+	taglib.Artist:      func(f, t *music.Track) bool { return slices.Equal(roleNames(f.Artists), roleNames(t.Artists)) },
+	taglib.Album:       func(f, t *music.Track) bool { return albumTitle(f) == albumTitle(t) },
+	taglib.AlbumArtist: func(f, t *music.Track) bool { return slices.Equal(albumArtistNames(f), albumArtistNames(t)) },
+	taglib.Date:        func(f, t *music.Track) bool { return f.Metadata.Year == t.Metadata.Year },
+	"YEAR":             func(f, t *music.Track) bool { return f.Metadata.Year == t.Metadata.Year },
+	taglib.Genre:       func(f, t *music.Track) bool { return f.Metadata.Genre == t.Metadata.Genre },
+	taglib.TrackNumber: func(f, t *music.Track) bool { return f.Metadata.TrackNumber == t.Metadata.TrackNumber },
+	taglib.DiscNumber:  func(f, t *music.Track) bool { return f.Metadata.DiscNumber == t.Metadata.DiscNumber },
+	taglib.Composer:    func(f, t *music.Track) bool { return f.Metadata.Composer == t.Metadata.Composer },
+	taglib.Lyrics:      func(f, t *music.Track) bool { return f.Metadata.Lyrics == t.Metadata.Lyrics },
+	taglib.ISRC:        func(f, t *music.Track) bool { return f.ISRC == t.ISRC },
+	taglib.BPM:         func(f, t *music.Track) bool { return f.Metadata.BPM == t.Metadata.BPM },
+	"VERSION":          func(f, t *music.Track) bool { return f.TitleVersion == t.TitleVersion },
+	taglib.Subtitle:    func(f, t *music.Track) bool { return f.TitleVersion == t.TitleVersion },
+	"REPLAYGAIN_TRACK_GAIN": func(f, t *music.Track) bool {
+		return f.Metadata.Gain == t.Metadata.Gain
+	},
+}
 
-// tagFLAC handles FLAC tagging using Vorbis comments.
-func (t *TagWriter) tagFLAC(filePath string, track *music.Track) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+// keepWhenEmpty are the keys the library can lack a value for although the
+// file has one, because the reader did not always read them: an empty value
+// never removes them.
+var keepWhenEmpty = map[string]bool{"VERSION": true, taglib.Subtitle: true, "REPLAYGAIN_TRACK_GAIN": true}
 
-	// Get AcoustID from attributes
-	acoustID := ""
-	if track.Attributes != nil {
-		acoustID = track.Attributes["acoustid"]
-	}
-
-	// Parse the FLAC file
-	f, err := goflac.ParseFile(filePath)
-	if err != nil {
-		return fmt.Errorf("failed to parse FLAC file: %w", err)
-	}
-
-	// Find existing Vorbis comment block
-	var vorbisComment *flacvorbis.MetaDataBlockVorbisComment
-	var commentIndex = -1
-
-	for idx, meta := range f.Meta {
-		if meta.Type == goflac.VorbisComment {
-			vorbisComment, err = flacvorbis.ParseFromMetaDataBlock(*meta)
-			if err != nil {
-				return fmt.Errorf("failed to parse Vorbis comment: %w", err)
-			}
-			commentIndex = idx
-			break
+// changedTags returns the keys of tagLibTags(track) whose value differs from
+// the file's current tags, so that writing a track changes only what changed
+// and the file keeps its own form of every other value.
+func changedTags(current fileTags, track *music.Track, filePath string) map[string][]string {
+	file := (&TagReader{}).trackFromTags(current, filePath)
+	tags := map[string][]string{}
+	for key, values := range tagLibTags(track, filePath) {
+		switch {
+		case slices.Equal(current[key], values):
+		case len(values) == 0 && keepWhenEmpty[key]:
+		case sameValue[key] != nil && sameValue[key](file, track):
+		default:
+			tags[key] = values
 		}
 	}
+	return tags
+}
 
-	// Create new Vorbis comment block if none exists
-	if vorbisComment == nil {
-		vorbisComment = flacvorbis.New()
-	}
-
-	// Set basic metadata - remove existing single-value fields first
-	removeExistingFields(vorbisComment, flacvorbis.FIELD_TITLE)
-	vorbisComment.Add(flacvorbis.FIELD_TITLE, track.Title)
-
-	// Artists - remove existing and add new ARTIST fields
-	removeExistingFields(vorbisComment, flacvorbis.FIELD_ARTIST)
-	for _, ar := range track.Artists {
-		if ar.Artist != nil {
-			vorbisComment.Add(flacvorbis.FIELD_ARTIST, ar.Artist.Name)
+// roleNames returns the names of the artists in roles.
+func roleNames(roles []music.ArtistRole) []string {
+	var names []string
+	for _, role := range roles {
+		if role.Artist != nil && role.Artist.Name != "" {
+			names = append(names, role.Artist.Name)
 		}
 	}
+	return names
+}
 
-	if track.Album != nil {
-		removeExistingFields(vorbisComment, flacvorbis.FIELD_ALBUM)
-		vorbisComment.Add(flacvorbis.FIELD_ALBUM, track.Album.Title)
-		// Album artists - remove existing and add new
-		removeExistingFields(vorbisComment, "ALBUMARTIST")
-		for _, ar := range track.Album.Artists {
-			if ar.Artist != nil {
-				vorbisComment.Add("ALBUMARTIST", ar.Artist.Name)
-			}
-		}
+// albumTitle returns the title of the track's album, or "" for none.
+func albumTitle(track *music.Track) string {
+	if track.Album == nil {
+		return ""
 	}
+	return track.Album.Title
+}
 
-	// Always remove existing single-value fields first so a cleared value
-	// removes the field from the file instead of leaving the old one.
-	// Year is stored in both DATE (Vorbis standard) and the widely-used legacy
-	// YEAR field. Write/clear both so the value stays consistent and a stale
-	// field can't resurface when the year is cleared.
-	removeExistingFields(vorbisComment, flacvorbis.FIELD_DATE)
-	removeExistingFields(vorbisComment, "YEAR")
-	if track.Metadata.Year > 0 {
-		yearStr := strconv.Itoa(track.Metadata.Year)
-		vorbisComment.Add(flacvorbis.FIELD_DATE, yearStr)
-		vorbisComment.Add("YEAR", yearStr)
+// albumArtistNames returns the names of the track's album artists.
+func albumArtistNames(track *music.Track) []string {
+	if track.Album == nil {
+		return nil
 	}
+	return roleNames(track.Album.Artists)
+}
 
-	removeExistingFields(vorbisComment, flacvorbis.FIELD_GENRE)
-	if track.Metadata.Genre != "" {
-		vorbisComment.Add(flacvorbis.FIELD_GENRE, track.Metadata.Genre)
-	}
-
-	// Additional metadata
-	removeExistingFields(vorbisComment, flacvorbis.FIELD_ISRC)
-	if track.ISRC != "" {
-		vorbisComment.Add(flacvorbis.FIELD_ISRC, track.ISRC)
+// tagLibTags returns every field of track under TagLib's property keys, for
+// the file at filePath.
+func tagLibTags(track *music.Track, filePath string) map[string][]string {
+	ext := strings.ToLower(filepath.Ext(filePath))
+	// WAV files carry an ID3v2 tag, as MP3 files do
+	isID3 := ext == ".mp3" || ext == ".wav"
+	// Many MP4 and ID3 readers only show the first value of an atom or a
+	// frame, so multiple artists are joined into one value there. Vorbis
+	// comments repeat the field instead.
+	joinArtists := isID3 || ext == ".m4a"
+	// ID3 keeps a title's version in its subtitle frame, TIT3
+	versionKey := "VERSION"
+	if isID3 {
+		versionKey = taglib.Subtitle
 	}
 
-	removeExistingFields(vorbisComment, flacvorbis.FIELD_TRACKNUMBER)
-	if track.Metadata.TrackNumber > 0 {
-		vorbisComment.Add(flacvorbis.FIELD_TRACKNUMBER, strconv.Itoa(track.Metadata.TrackNumber))
+	// A key with no values removes the field, so a cleared value doesn't
+	// leave the old one in the file. Keys left out of the map are untouched.
+	tags := map[string][]string{
+		taglib.Title:            tagLibValue(track.Title),
+		taglib.Artist:           tagLibArtists(track.Artists, joinArtists),
+		taglib.Date:             tagLibNumber(track.Metadata.Year),
+		taglib.Genre:            tagLibValue(track.Metadata.Genre),
+		taglib.ISRC:             tagLibValue(track.ISRC),
+		taglib.TrackNumber:      tagLibNumber(track.Metadata.TrackNumber),
+		taglib.DiscNumber:       tagLibNumber(track.Metadata.DiscNumber),
+		taglib.Composer:         tagLibValue(track.Metadata.Composer),
+		taglib.Lyrics:           tagLibValue(track.Metadata.Lyrics),
+		taglib.BPM:              nil,
+		versionKey:              tagLibValue(track.TitleVersion),
+		"REPLAYGAIN_TRACK_GAIN": nil,
 	}
 
-	removeExistingFields(vorbisComment, "DISCNUMBER")
-	if track.Metadata.DiscNumber > 0 {
-		vorbisComment.Add("DISCNUMBER", strconv.Itoa(track.Metadata.DiscNumber))
+	// Vorbis comments also get the legacy YEAR field. ID3 and MP4 have no
+	// such field; DATE maps to their date frame and atom.
+	if ext == ".flac" || ext == ".ogg" || ext == ".opus" {
+		tags["YEAR"] = tags[taglib.Date]
 	}
-
-	removeExistingFields(vorbisComment, "COMPOSER")
-	if track.Metadata.Composer != "" {
-		vorbisComment.Add("COMPOSER", track.Metadata.Composer)
-	}
-
-	// Always remove existing LYRICS field
-	removeExistingFields(vorbisComment, "LYRICS")
-	if track.Metadata.Lyrics != "" {
-		fmt.Printf("DEBUG: Writing lyrics to FLAC file %s: %s\n", filePath, track.Metadata.Lyrics)
-		vorbisComment.Add("LYRICS", track.Metadata.Lyrics)
-	} else {
-		fmt.Printf("DEBUG: No lyrics to write to FLAC file %s\n", filePath)
-	}
-
-	// Set additional metadata
-	removeExistingFields(vorbisComment, "VERSION")
-	if track.TitleVersion != "" {
-		vorbisComment.Add("VERSION", track.TitleVersion)
-	}
-	if track.ChromaprintFingerprint != "" {
-		removeExistingFields(vorbisComment, "CHROMAPRINT_FINGERPRINT")
-		vorbisComment.Add("CHROMAPRINT_FINGERPRINT", track.ChromaprintFingerprint)
-	}
-	if acoustID != "" {
-		removeExistingFields(vorbisComment, "ACOUSTID_ID")
-		vorbisComment.Add("ACOUSTID_ID", acoustID)
-	}
-	removeExistingFields(vorbisComment, "BPM")
 	if track.Metadata.BPM > 0 {
-		vorbisComment.Add("BPM", fmt.Sprintf("%.0f", track.Metadata.BPM))
+		tags[taglib.BPM] = []string{fmt.Sprintf("%.0f", track.Metadata.BPM)}
 	}
-	removeExistingFields(vorbisComment, "REPLAYGAIN_TRACK_GAIN")
 	if track.Metadata.Gain != 0 {
-		vorbisComment.Add("REPLAYGAIN_TRACK_GAIN", fmt.Sprintf("%.2f dB", track.Metadata.Gain))
+		tags["REPLAYGAIN_TRACK_GAIN"] = []string{fmt.Sprintf("%.2f dB", track.Metadata.Gain)}
 	}
+
+	// These are only replaced when there is a new value.
+	if track.ChromaprintFingerprint != "" {
+		tags["CHROMAPRINT_FINGERPRINT"] = []string{track.ChromaprintFingerprint}
+	}
+	if track.Attributes != nil && track.Attributes["acoustid"] != "" {
+		tags[taglib.AcoustIDID] = []string{track.Attributes["acoustid"]}
+	}
+
 	if track.Album != nil {
+		tags[taglib.Album] = tagLibValue(track.Album.Title)
+		tags[taglib.AlbumArtist] = tagLibArtists(track.Album.Artists, joinArtists)
 		if track.Album.Label != "" {
-			removeExistingFields(vorbisComment, "LABEL")
-			vorbisComment.Add("LABEL", track.Album.Label)
+			tags[taglib.Label] = []string{track.Album.Label}
 		}
 		if track.Album.Barcode != "" {
-			removeExistingFields(vorbisComment, "BARCODE")
-			vorbisComment.Add("BARCODE", track.Album.Barcode)
+			tags[taglib.Barcode] = []string{track.Album.Barcode}
 		}
 	}
-
-	// Marshal back to metadata block
-	commentMeta := vorbisComment.Marshal()
-
-	// Update or add the metadata block
-	if commentIndex >= 0 {
-		f.Meta[commentIndex] = &commentMeta
-	} else {
-		f.Meta = append(f.Meta, &commentMeta)
-	}
-
-	// Embed artwork if available
-	if track.Album != nil && len(track.Album.ArtworkData) > 0 {
-		imgData := track.Album.ArtworkData
-
-		// Resize image if configured
-		if t.artworkConfig.Enabled && t.artworkConfig.Size > 0 {
-			maxSize := t.artworkConfig.Size
-			if maxSize > 0 {
-				slog.Debug("Resizing artwork for FLAC", "filePath", filePath, "maxSize", maxSize)
-				resizedData, err := t.resizeImage(imgData, maxSize)
-				if err != nil {
-					slog.Warn("Failed to resize artwork for FLAC", "filePath", filePath, "error", err)
-				} else {
-					imgData = resizedData
-					slog.Debug("Resized artwork for FLAC", "filePath", filePath, "newSize", len(imgData))
-				}
-			}
-		}
-
-		// Detect MIME type
-		mimeType := "image/jpeg" // default
-		if len(imgData) >= 4 {
-			if string(imgData[:4]) == "\x89PNG" {
-				mimeType = "image/png"
-			} else if string(imgData[:2]) == "\xFF\xD8" {
-				mimeType = "image/jpeg"
-			}
-		}
-
-		// Create PICTURE metadata block
-		pic, _ := flacpicture.NewFromImageData(flacpicture.PictureTypeFrontCover, "Cover", imgData, mimeType)
-		marshaled := pic.Marshal()
-		pictureBlock := &goflac.MetaDataBlock{
-			Type: goflac.Picture,
-			Data: marshaled.Data,
-		}
-		f.Meta = append(f.Meta, pictureBlock)
-		slog.Info("Embedded artwork in FLAC", "filePath", filePath, "size", len(imgData), "type", mimeType, "blocks", len(f.Meta))
-	}
-
-	// Save the file
-	if err := f.Save(filePath); err != nil {
-		return fmt.Errorf("failed to save FLAC file: %w", err)
-	}
-
-	return nil
+	return tags
 }
 
-// detectMimeType detects the MIME type of image data using the image library.
-func (t *TagWriter) detectMimeType(imgData []byte) string {
-	_, format, err := image.Decode(bytes.NewReader(imgData))
+// embedArtwork replaces the file's first embedded image with imgData, resized
+// and converted as configured. A failure only loses the cover.
+func (t *TagWriter) embedArtwork(filePath string, imgData []byte) {
+	imgData, mimeType, err := t.prepareTagLibArtwork(imgData)
 	if err != nil {
-		slog.Warn("Failed to decode image for MIME detection, defaulting to jpeg", "error", err)
-		return "image/jpeg"
+		slog.Warn("Artwork data is invalid, skipping embedding", "filePath", filePath, "error", err)
+	} else if err := taglib.WriteImageOptions(filePath, imgData, 0, "Front Cover", "Cover", mimeType); err != nil {
+		slog.Warn("Failed to embed artwork", "filePath", filePath, "error", err)
+	} else {
+		slog.Debug("Embedded artwork image", "filePath", filePath, "bytes", len(imgData), "mimeType", mimeType)
 	}
-	slog.Debug("Detected image format", "format", format)
+}
+
+// tagLibValue returns v as a TagLib property value, or no values when v is empty.
+func tagLibValue(v string) []string {
+	if v == "" {
+		return nil
+	}
+	return []string{v}
+}
+
+// tagLibNumber returns n as a TagLib property value, or no values when n is not positive.
+func tagLibNumber(n int) []string {
+	if n <= 0 {
+		return nil
+	}
+	return []string{strconv.Itoa(n)}
+}
+
+// tagLibArtists returns the artist names as TagLib property values, joined into one when join is set.
+func tagLibArtists(roles []music.ArtistRole, join bool) []string {
+	var names []string
+	for _, ar := range roles {
+		if ar.Artist != nil && ar.Artist.Name != "" {
+			names = append(names, ar.Artist.Name)
+		}
+	}
+	if join && len(names) > 1 {
+		return []string{strings.Join(names, " / ")}
+	}
+	return names
+}
+
+// prepareTagLibArtwork resizes artwork as configured and returns it as JPEG
+// or PNG. MP4 cover atoms have no widely read type for other formats, so
+// anything else is converted to JPEG.
+func (t *TagWriter) prepareTagLibArtwork(imgData []byte) ([]byte, string, error) {
+	if t.artworkConfig.Enabled && t.artworkConfig.Size > 0 {
+		resized, err := t.resizeImage(imgData, t.artworkConfig.Size)
+		if err != nil {
+			slog.Warn("Failed to resize artwork, using original", "error", err)
+		} else {
+			imgData = resized
+		}
+	}
+
+	_, format, err := image.DecodeConfig(bytes.NewReader(imgData))
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to decode image: %w", err)
+	}
 	switch format {
 	case "jpeg":
-		return "image/jpeg"
+		return imgData, "image/jpeg", nil
 	case "png":
-		return "image/png"
-	case "webp":
-		return "image/webp"
-	default:
-		slog.Warn("Unknown image format, defaulting to jpeg", "format", format)
-		return "image/jpeg"
+		return imgData, "image/png", nil
 	}
+
+	converted, err := t.convertToJPEG(imgData)
+	if err != nil {
+		return nil, "", err
+	}
+	slog.Debug("Converted artwork to JPEG", "format", format)
+	return converted, "image/jpeg", nil
 }
 
 // convertToJPEG converts image data to JPEG format for better compatibility
