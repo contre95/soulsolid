@@ -94,8 +94,11 @@ func NewServer(cfg *config.Manager, importingService *importing.Service, library
 	app := fiber.New(fiber.Config{
 		Views: engine,
 		ErrorHandler: func(c fiber.Ctx, err error) error {
-			slog.Error("Internal Server Error", "error", err)
-			return c.Status(fiber.StatusInternalServerError).SendString(err.Error())
+			status := responseStatus(c, err)
+			if status >= fiber.StatusInternalServerError {
+				slog.Error("Internal Server Error", "error", err)
+			}
+			return c.Status(status).SendString(err.Error())
 		},
 		AppName:           "Soulsolid",
 		BodyLimit:         1000 * 1024 * 1024, // ~1GB limit for file uploads

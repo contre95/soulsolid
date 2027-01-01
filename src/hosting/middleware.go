@@ -1,6 +1,7 @@
 package hosting
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -8,6 +9,19 @@ import (
 	"github.com/contre95/soulsolid/src/hosting/respond"
 	"github.com/gofiber/fiber/v3"
 )
+
+// responseStatus is the status the client will get. A returned error has not
+// reached fiber's error handler yet, so the response does not carry it.
+func responseStatus(c fiber.Ctx, err error) int {
+	if err == nil {
+		return c.Response().StatusCode()
+	}
+	var fiberError *fiber.Error
+	if errors.As(err, &fiberError) {
+		return fiberError.Code
+	}
+	return fiber.StatusInternalServerError
+}
 
 // HTMXMiddleware creates middleware for logging HTMX requests
 func HTMXMiddleware() fiber.Handler {
@@ -31,7 +45,7 @@ func HTMXMiddleware() fiber.Handler {
 			slog.Debug("HTMX request",
 				"method", c.Method(),
 				"path", c.Path(),
-				"status", c.Response().StatusCode(),
+				"status", responseStatus(c, err),
 				"duration", duration.String(),
 				"hx_trigger", c.Get("HX-Trigger"),
 				"hx_target", c.Get("HX-Target"),
@@ -58,7 +72,7 @@ func LogAllRequestsMiddleware() fiber.Handler {
 		err := c.Next()
 
 		duration := time.Since(start)
-		status := c.Response().StatusCode()
+		status := responseStatus(c, err)
 
 		attrs := []any{
 			"type", requestType,
