@@ -49,7 +49,7 @@ Imports every supported audio file in a folder and its subfolders. This is the m
 - MP3 (.mp3)
 - FLAC (.flac)
 
-**Excluding files:** `import.exclude` takes glob patterns matched against each file's name, ignoring case. A file that matches any pattern is skipped by directory imports (including the ones the watcher starts) and kept when you prune the download path. For example, `["*.mp3"]` skips MP3 files and `["*sample*"]` skips files with "sample" in their name. Patterns match the name only, not the folder. Set it in `config.yaml` or in the **Exclude Files** field on the Settings page.
+**Excluding files:** `import.exclude` takes glob patterns matched against each file's name, ignoring case. A file that matches any pattern is skipped by directory imports (including the ones the watcher starts) and kept when you prune the download path. For example, `["*.mp3"]` skips MP3 files and `["*sample*"]` skips files with "sample" in their name. Patterns match the name only, not the folder. Set it in `config.yaml` or in the **Exclude Files** field on the Settings page, one pattern per line.
 
 **Process:**
 1. Finds every supported audio file in the folder and its subfolders

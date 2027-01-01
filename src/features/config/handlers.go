@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -103,9 +104,10 @@ func (h *Handler) UpdateSettings(c fiber.Ctx) error {
 		return respond.BindErr(c, err)
 	}
 
-	exclude := parseStringSlice(form.Import.Exclude)
+	exclude := parseLines(form.Import.Exclude)
 	for _, pattern := range exclude {
-		if _, err := filepath.Match(pattern, ""); err != nil {
+		// path.Match checks the whole pattern; filepath.Match stops at the first mismatch.
+		if _, err := path.Match(pattern, ""); err != nil {
 			return respond.ToastErr(c, fiber.StatusBadRequest, fmt.Sprintf("Invalid exclude pattern %q", pattern))
 		}
 	}
@@ -232,11 +234,11 @@ func (h *Handler) apply(c fiber.Ctx, newConfig *Config, msg string) error {
 	return respond.ToastOk(c, msg)
 }
 
-// parseStringSlice splits a comma-separated list, leaving out empty entries.
-func parseStringSlice(s string) []string {
+// parseLines splits a list with one entry per line, leaving out empty lines.
+func parseLines(s string) []string {
 	var result []string
-	for part := range strings.SplitSeq(s, ",") {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
+	for line := range strings.SplitSeq(s, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			result = append(result, trimmed)
 		}
 	}
