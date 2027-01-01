@@ -140,7 +140,7 @@ Each route below returns one of these kinds of responses:
 | GET | `/import/directory/form` | Import form, with the default folder | Data |
 | GET | `/import/directory/badges` | Current import options | Data |
 | POST | `/import/directory` | Import a folder (`directoryPath`) | Job |
-| GET | `/import/queue/items` | Tracks in the review queue | Data |
+| GET | `/import/queue/items` | The 10 oldest tracks in the review queue, or every track of one type with `?type=duplicate`, `manual_review`, `missing_metadata` or `failed_import` | Data |
 | GET | `/import/queue/items/grouped` | Queue grouped by `?type=artist` or `?type=album` | Data |
 | GET | `/import/queue/header` | Queue summary | Data |
 | GET | `/import/queue/count` | Number of tracks in the queue | Value |

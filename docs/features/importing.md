@@ -99,6 +99,9 @@ grouping **by artist** or **by album**. In a group you can apply an action to ev
 track at once. Bulk actions only touch the tracks they make sense for: *Import* skips
 duplicates (use *Replace* for those), and *Replace* only touches duplicates.
 
+**Duplicates** lists only the tracks already in your library. It shows all of them,
+while the individual view stops at the 10 oldest tracks.
+
 **Clear Queue** empties the whole queue.
 
 > The queue is kept in memory, so it's **emptied when Soulsolid restarts**. The files

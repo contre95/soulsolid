@@ -254,10 +254,15 @@ func (h *Handler) RenderQueueItems(c fiber.Ctx) error {
 	// Get queue data from importing service
 	respond.Trigger(c, "updateQueueCount")
 	queueItemsMap := h.service.GetQueuedItems()
+	// ?type= keeps only the items carrying that type, e.g. duplicate.
+	filter := music.QueueItemType(c.Query("type"))
 
 	// Collect all items into a slice of view models
 	queueItems := make([]queueItemView, 0, len(queueItemsMap))
 	for _, item := range queueItemsMap {
+		if filter != "" && !item.HasType(filter) {
+			continue
+		}
 		view, err := convertQueueItem(item)
 		if err != nil {
 			slog.Error("Failed to convert queue item", "error", err, "itemID", item.ID)
@@ -271,13 +276,15 @@ func (h *Handler) RenderQueueItems(c fiber.Ctx) error {
 		return queueItems[i].Timestamp.Before(queueItems[j].Timestamp)
 	})
 
-	// Limit to 10 items for better performance and UX
-	if len(queueItems) > 10 {
+	// Limit to 10 items for better performance and UX. A filtered list is
+	// shown whole, so every duplicate can be spotted at once.
+	if filter == "" && len(queueItems) > 10 {
 		queueItems = queueItems[:10]
 	}
 
 	return respond.Partial(c, "importing/queue_items", fiber.Map{
 		"QueueItems": queueItems,
+		"Filter":     string(filter),
 	})
 }
 
