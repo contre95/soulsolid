@@ -1,6 +1,7 @@
 package hosting
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -9,10 +10,20 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
+// responseStatus is the status the client will get. A returned error has not
+// reached fiber's error handler yet, so the response does not carry it.
+func responseStatus(c fiber.Ctx, err error) int {
+	if err == nil {
+		return c.Response().StatusCode()
+	}
+	var fiberError *fiber.Error
+	if errors.As(err, &fiberError) {
+		return fiberError.Code
+	}
+	return fiber.StatusInternalServerError
+}
+
 // HTMXMiddleware creates middleware for logging HTMX requests
-//
-// FIXME(richkarus): same as LogAllRequestsMiddleware: the logged status is read
-// before fiber's error handler runs, so a handler error is logged as status=200.
 func HTMXMiddleware() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		start := time.Now()
@@ -34,7 +45,7 @@ func HTMXMiddleware() fiber.Handler {
 			slog.Debug("HTMX request",
 				"method", c.Method(),
 				"path", c.Path(),
-				"status", c.Response().StatusCode(),
+				"status", responseStatus(c, err),
 				"duration", duration.String(),
 				"hx_trigger", c.Get("HX-Trigger"),
 				"hx_target", c.Get("HX-Target"),
@@ -48,11 +59,6 @@ func HTMXMiddleware() fiber.Handler {
 }
 
 // LogAllRequestsMiddleware logs all requests with HTMX context
-//
-// FIXME(richkarus): the status is read right after c.Next(), before fiber's
-// error handler applies the status of a returned error (e.g. fiber.NewError(503)),
-// so a handler error is logged as status=200 at DEBUG instead of WARN/ERROR.
-// Derive the status from the returned error (*fiber.Error code, else 500).
 func LogAllRequestsMiddleware() fiber.Handler {
 	return func(c fiber.Ctx) error {
 		start := time.Now()
@@ -66,7 +72,7 @@ func LogAllRequestsMiddleware() fiber.Handler {
 		err := c.Next()
 
 		duration := time.Since(start)
-		status := c.Response().StatusCode()
+		status := responseStatus(c, err)
 
 		attrs := []any{
 			"type", requestType,

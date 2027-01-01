@@ -138,22 +138,18 @@ func TestLogAllRequestsMiddleware_Level(t *testing.T) {
 			expectedLevel: "ERROR",
 			givenStatus:   599,
 		},
-		// FIXME(richkarus): LogAllRequestsMiddleware reads the status right after
-		// c.Next(), before fiber's error handler has applied the status of a returned
-		// error, so a handler error logs as status=200 level=DEBUG. Re-enable these
-		// rows once the middleware derives the status from the error.
-		// {
-		// 	name:              "fail: handler error carrying 404 is warn",
-		// 	expectedLevel:     "WARN",
-		// 	givenHandlerError: "not found",
-		// 	givenStatus:       404,
-		// },
-		// {
-		// 	name:              "fail: handler error carrying 503 is error",
-		// 	expectedLevel:     "ERROR",
-		// 	givenHandlerError: "upstream down",
-		// 	givenStatus:       503,
-		// },
+		{
+			name:              "fail: handler error carrying 404 is warn",
+			expectedLevel:     "WARN",
+			givenHandlerError: "not found",
+			givenStatus:       404,
+		},
+		{
+			name:              "fail: handler error carrying 503 is error",
+			expectedLevel:     "ERROR",
+			givenHandlerError: "upstream down",
+			givenStatus:       503,
+		},
 	}
 
 	for _, test := range tests {
@@ -333,6 +329,9 @@ func TestHTMXMiddleware(t *testing.T) {
 			givenHXRequest: "true",
 			expectedError:  "upstream down",
 			givenStatus:    503,
+			expectedContains: []string{
+				"status=503",
+			},
 		},
 		{
 			name:           "fail: HTMX handler error on a polling path is returned to the caller",
@@ -348,11 +347,11 @@ func TestHTMXMiddleware(t *testing.T) {
 			actualResponse, actualLog, actualError := runHTMXTestMiddleware(t, test.givenPath, test.givenHXRequest, test.expectedError, test.givenStatus)
 			if test.expectedError != "" {
 				require.EqualError(t, actualError, test.expectedError)
-				return
+			} else {
+				require.NoError(t, actualError)
 			}
-			require.NoError(t, actualError)
 
-			if test.givenStatus != 0 {
+			if test.expectedError == "" && test.givenStatus != 0 {
 				require.Equal(t, test.givenStatus, actualResponse.StatusCode)
 			}
 
