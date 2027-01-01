@@ -32,6 +32,9 @@ folder) and start the import. It runs in the background as a [job](./jobs.md), s
 can follow its progress and log in the **Jobs** section.
 
 Only **MP3** and **FLAC** files are imported; anything else in the folder is ignored.
+To leave out some of those too, list name patterns such as `*sample*` in
+[`import.exclude`](../importing.md#directory-import). Pruning the download folder keeps
+the files they match.
 
 For each file, Soulsolid:
 

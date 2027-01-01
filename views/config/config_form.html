@@ -224,6 +224,13 @@
                    <option value="queue" {{if eq .Config.Import.Duplicates "queue"}}selected{{end}}>DUP. QUEUE - Add to review queue</option>
                  </select>
              </div>
+             <div class="p-3 bg-gray-50/50 dark:bg-gray-700/30 rounded-lg">
+               <label for="import.exclude" class="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Exclude Files</label>
+               <textarea id="import.exclude" name="import.exclude" rows="3"
+                      class="bg-white/50 dark:bg-gray-700 border border-gray-300/50 dark:border-gray-600/50 text-gray-900 dark:text-white text-sm rounded-lg focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 block w-full px-3 py-1.5 dark:placeholder-gray-400 backdrop-blur-sm"
+                      placeholder="*.mp3&#10;*sample*">{{range .Config.Import.Exclude}}{{.}}&#10;{{end}}</textarea>
+               <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Filename patterns, one per line. Matching files are skipped when importing a directory and kept when pruning the download path.</p>
+             </div>
          </div>
        </div>
 

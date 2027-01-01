@@ -18,6 +18,20 @@ var supportedExtensions = map[string]bool{
 	".flac": true,
 }
 
+// isScannable reports whether path is a supported audio file that no exclude pattern matches.
+func isScannable(path string, exclude []string) bool {
+	if !supportedExtensions[strings.ToLower(filepath.Ext(path))] {
+		return false
+	}
+	name := strings.ToLower(filepath.Base(path))
+	for _, pattern := range exclude {
+		if ok, _ := filepath.Match(strings.ToLower(pattern), name); ok {
+			return false
+		}
+	}
+	return true
+}
+
 // ImportStats contains statistics about the import process
 type ImportStats struct {
 	Errors          int `json:"errors"`
@@ -104,18 +118,17 @@ func (s *Service) ClearQueue() error {
 	return s.queue.Clear()
 }
 
-// PruneDownloadPath removes all supported music files from the download path and clears the queue
+// PruneDownloadPath removes all supported, non-excluded music files from the download path and clears the queue
 func (s *Service) PruneDownloadPath(ctx context.Context) error {
-	downloadPath := s.config.Get().DownloadPath
-	err := filepath.WalkDir(downloadPath, func(path string, d fs.DirEntry, err error) error {
+	cfg := s.config.Get()
+	err := filepath.WalkDir(cfg.DownloadPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			return nil
 		}
-		ext := strings.ToLower(filepath.Ext(path))
-		if _, ok := supportedExtensions[ext]; ok {
+		if isScannable(path, cfg.Import.Exclude) {
 			if err := s.fileManager.DeleteTrack(ctx, path); err != nil {
 				return fmt.Errorf("failed to delete %s: %w", path, err)
 			}

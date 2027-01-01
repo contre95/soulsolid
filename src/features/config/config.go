@@ -42,6 +42,9 @@ type Import struct {
 	PathOptions          Paths                `yaml:"paths"`
 	AutoStartWatcher     bool                 `yaml:"auto_start_watcher"`
 	AllowMissingMetadata AllowMissingMetadata `yaml:"allow_missing_metadata"`
+	// Exclude lists glob patterns (e.g. "*.mp3") matched case-insensitively against each
+	// file's name. Matching files are left out of directory imports and download-path pruning.
+	Exclude []string `yaml:"exclude,omitempty"`
 }
 
 // AllowMissingMetadata controls, per field, whether tracks missing that metadata field may

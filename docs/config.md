@@ -76,6 +76,7 @@ import:
     title: false
     year: false
     genre: false
+  exclude: [] # Filename glob patterns to skip when importing, case-insensitive, e.g. ["*.mp3", "*sample*"]
   paths:
     compilations: '%asciify{$albumartist}/%asciify{$album} (%if{$original_year,$original_year,$year})/%asciify{$track $title}'
     album:soundtrack: '%asciify{$albumartist}/%asciify{$album} [OST] (%if{$original_year,$original_year,$year})/%asciify{$track $title}'
