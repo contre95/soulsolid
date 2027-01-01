@@ -71,7 +71,8 @@ type settingsForm struct {
 			Year   bool `form:"year"`
 			Genre  bool `form:"genre"`
 		} `form:"allow_missing_metadata"`
-		Paths pathTemplatesForm `form:"paths"`
+		Paths   pathTemplatesForm `form:"paths"`
+		Exclude string            `form:"exclude"`
 	} `form:"import"`
 	Metadata struct {
 		Providers struct {
@@ -102,6 +103,13 @@ func (h *Handler) UpdateSettings(c fiber.Ctx) error {
 		return respond.BindErr(c, err)
 	}
 
+	exclude := parseStringSlice(form.Import.Exclude)
+	for _, pattern := range exclude {
+		if _, err := filepath.Match(pattern, ""); err != nil {
+			return respond.ToastErr(c, fiber.StatusBadRequest, fmt.Sprintf("Invalid exclude pattern %q", pattern))
+		}
+	}
+
 	// Get current config to preserve server settings
 	currentConfig := h.configManager.Get()
 	providers := form.Metadata.Providers
@@ -118,6 +126,7 @@ func (h *Handler) UpdateSettings(c fiber.Ctx) error {
 			AlwaysQueue:          form.Import.AlwaysQueue,
 			Duplicates:           form.Import.Duplicates,
 			AllowMissingMetadata: AllowMissingMetadata(form.Import.AllowMissingMetadata),
+			Exclude:              exclude,
 			PathOptions: Paths{
 				DefaultPath:     paths.DefaultPath,
 				Compilations:    paths.Compilations,
@@ -221,6 +230,17 @@ func (h *Handler) apply(c fiber.Ctx, newConfig *Config, msg string) error {
 		slog.Info("Configuration saved to file successfully")
 	}
 	return respond.ToastOk(c, msg)
+}
+
+// parseStringSlice splits a comma-separated list, leaving out empty entries.
+func parseStringSlice(s string) []string {
+	var result []string
+	for part := range strings.SplitSeq(s, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+	return result
 }
 
 func (h *Handler) GetConfigForm(c fiber.Ctx) error {

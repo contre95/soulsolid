@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/contre95/soulsolid/src/features/config"
@@ -82,15 +81,12 @@ func (e *DirectoryImportTask) Cleanup(job *music.Job) error {
 	return nil
 }
 
-// countSupportedFiles counts the number of supported audio files in a directory
-func countSupportedFiles(pathToImport string) int {
+// countSupportedFiles counts the number of supported, non-excluded audio files in a directory
+func countSupportedFiles(pathToImport string, exclude []string) int {
 	totalFiles := 0
 	filepath.Walk(pathToImport, func(path string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() {
-			ext := strings.ToLower(filepath.Ext(path))
-			if supportedExtensions[ext] {
-				totalFiles++
-			}
+		if err == nil && !info.IsDir() && isScannable(path, exclude) {
+			totalFiles++
 		}
 		return nil
 	})
@@ -222,7 +218,7 @@ func (e *DirectoryImportTask) runDirectoryImport(ctx context.Context, pathToImpo
 	config := e.service.config.Get().Import
 
 	// Count total files first for progress tracking and logging purposes
-	totalFiles := countSupportedFiles(pathToImport)
+	totalFiles := countSupportedFiles(pathToImport, config.Exclude)
 	logger.Info("Service.runDirectoryImport: found files to process", "total", totalFiles)
 
 	processedFiles := 0
@@ -232,10 +228,9 @@ func (e *DirectoryImportTask) runDirectoryImport(ctx context.Context, pathToImpo
 			return err
 		}
 		if !info.IsDir() {
-			ext := strings.ToLower(filepath.Ext(path))
-			if !supportedExtensions[ext] {
-				logger.Debug("Service.runDirectoryImport: skipping unsupported file", "path", path, "extension", ext)
-				return nil // Skip unsupported files
+			if !isScannable(path, config.Exclude) {
+				logger.Debug("Service.runDirectoryImport: skipping unsupported or excluded file", "path", path)
+				return nil
 			}
 
 			logger.Info("Service.runDirectoryImport: processing file", "trackToImport", path)
