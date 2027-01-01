@@ -68,7 +68,7 @@
       version = "1.0.0";
       inherit src;
       go = config.languages.go.package;
-      vendorHash = "sha256-Af/S3JQCAwn2iuZnI1t+r9Y/KNX4dkimp7T4IPuRVUo=";
+      vendorHash = "sha256-GKHEsqjHgAzBGYnOoNq8vIO+Qeb02La0BZ3CprdBeDw=";
       subPackages = [ "src" ];
       doCheck = false; # tests run with `devenv test`
       postInstall = ''
